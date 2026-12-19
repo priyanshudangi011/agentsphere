@@ -4,6 +4,7 @@ services:
     build: .
     environment:
       API_HOST: 0.0.0.0
+      CORS_ORIGIN: http://localhost:3208
       DATABASE_URL: ${AGENTSPHERE_COMPOSE_DATABASE_URL:-postgresql://agentsphere:agentsphere_local_dev_pw@postgres:5432/agentsphere?schema=public}
       REDIS_URL: redis://redis:6379
       MODEL_GATEWAY_URL: http://gateway:8000
@@ -12,7 +13,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       gateway: { condition: service_started }
-    ports: ["127.0.0.1:4000:4000"]
+    ports: ["127.0.0.1:4208:4000"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:4000/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 5s
@@ -22,7 +23,7 @@ services:
   web:
     image: agentsphere-app:local
     command: ["npm", "exec", "--workspace=@agentsphere/web", "--", "next", "start", "-H", "0.0.0.0"]
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["127.0.0.1:3208:3000"]
     depends_on:
       api: { condition: service_healthy }
     networks: [agentsphere]

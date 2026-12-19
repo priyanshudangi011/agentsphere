@@ -2,7 +2,8 @@
 
 ## Local verification
 
-- Eleven API tests passed, including scoped API-key use, wrong-scope rejection, tenant isolation, expiration and revocation.
+- Twelve API tests passed, including scoped API-key use, wrong-scope rejection, tenant isolation, expiration and revocation.
+- A replacement BullMQ worker recovered a stalled job in an isolated Redis queue after the first worker closed without acknowledging it. The job started twice and completed once. Production outbox and approval-effect recovery remain separate checks.
 - An AES-256-GCM backup of the local synthetic database was decrypted into a separate temporary PostgreSQL database. Source and restore matched on 3 tenants, 30 documents, 30 embeddings and 7 executions. The encrypted artifact was 223,482 bytes. The drill removed its temporary database and encrypted artifact, and the key was held in process memory.
 - Reproduce the restore drill with `python docs/verify_restore.py` on the isolated local stack after installing Python's `cryptography` package. Quiesce application writes when comparing counts.
 
@@ -17,6 +18,7 @@
 
 ## Runtime and browser verification
 
-- Start the local application stack with `docker compose -f docker-compose.yml -f compose.app.yml up -d --build`. The application overlay uses the existing AgentSphere database and Redis and adds the API, worker, FastAPI gateway and frontend.
+- Start the local application stack with `docker compose -f docker-compose.yml -f compose.app.yml up -d --build`. The overlay adds the frontend at `http://localhost:3208`, API at `http://localhost:4208`, and internal worker and FastAPI services to the existing AgentSphere database and Redis.
+- The six-service stack started successfully. The frontend returned HTTP 200 and API readiness reported PostgreSQL as available. The dedicated loopback ports avoided a collision with an existing listener on port 4000.
 - The API accepts Bearer keys for the exact read scopes `agents:read`, `workflows:read`, `executions:read` and `knowledge:read`. Key use requires an active account and tenant membership. All other routes keep their existing session authentication.
-- Run the five synthetic role browser scenarios with `npx playwright test --workers=2` after seeding the isolated database, building the API, and installing Chromium with Playwright. Hosted CI uploads the browser screenshots as an artifact.
+- Hosted CI run 50505140934 passed all five synthetic role browser scenarios. The captured dashboard screenshots are in `docs/screenshots/`. Re-run with `npx playwright test --workers=2` after seeding the isolated database, building the API, and installing Chromium with Playwright.

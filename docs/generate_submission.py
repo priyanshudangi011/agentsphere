@@ -3,22 +3,22 @@ from pathlib import Path
 
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 HERE = Path(__file__).resolve().parent
 ASSESSMENTS = [
-    ("AI SaaS frontend", "PARTIAL", "Role-aware dashboards, workflow editor, knowledge and playground routes build. Five-role browser evidence is pending."),
+    ("AI SaaS frontend", "PARTIAL", "Five role dashboards and execution navigation passed in hosted Chromium. Full browser workflow coverage remains open."),
     ("AI platform backend", "PARTIAL", "Authenticated tenant APIs and persisted executions are implemented. Complete workflow and background recovery evidence is pending."),
     ("AI data architecture", "PARTIAL", "Versioned Prisma migration and PostgreSQL pgvector retrieval. Isolated database and Redis reported healthy."),
-    ("AI platform security", "PARTIAL", "Tenant and document ACL regression coverage. API-key scope enforcement and full security verification are pending."),
-    ("Python document pipeline", "PARTIAL", "Extractors support PDF, DOCX and text formats. Multipart TXT ingestion was verified against PostgreSQL."),
-    ("FastAPI model gateway", "PARTIAL", "Playground calls the configured gateway from the API. Gateway inference and failure recovery require integration verification."),
+    ("AI platform security", "PARTIAL", "Verified tenant and document ACLs plus API-key scope, tenant, expiry and revocation checks."),
+    ("Python document pipeline", "PARTIAL", "Real PDF, DOCX and TXT multipart uploads were indexed and retrieved through PostgreSQL."),
+    ("FastAPI model gateway", "PARTIAL", "Authenticated mock generation and history persistence verified against FastAPI. Gateway failure returned 503 and preserved history."),
     ("Agent orchestration engine", "PARTIAL", "Version snapshots and checkpoints exist. Restart, cancellation and approval-effect verification are pending."),
     ("AI provider integrations", "PARTIAL", "Gateway mock and Ollama adapters exist. Genuine inference has not been verified."),
-    ("Docker AI infrastructure", "PARTIAL", "PostgreSQL and Redis containers are healthy. Compose currently defines those two services only."),
+    ("Docker AI infrastructure", "PARTIAL", "Six Compose services started. The frontend returned HTTP 200, API readiness passed, and encrypted restore matched source row counts."),
     ("Git and prompt version governance", "PARTIAL", "Repository and version history exist. Independent review and prompt governance evidence are pending."),
-    ("AI CI/CD and evaluations", "PARTIAL", "Baseline hosted CI run 50503371893 passed. Full evaluations and deployment evidence are pending."),
-    ("AI safety and reliability testing", "PARTIAL", "PostgreSQL ACL and concurrent reservation tests pass. Recovery, replay and incident scenarios remain open."),
+    ("AI CI/CD and evaluations", "PARTIAL", "Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending."),
+    ("AI safety and reliability testing", "PARTIAL", "PostgreSQL ACL, concurrent reservations and Redis stalled-job recovery pass. Outbox and approval replay drills remain open."),
     ("AI API documentation", "PARTIAL", "OpenAPI endpoint exists. Full route and request coverage is pending."),
     ("AI SaaS deployment", "BLOCKED", "A public HTTPS deployment and free hosting allocation have not been verified."),
     ("AI incident simulation", "PARTIAL", "Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending."),
@@ -34,8 +34,9 @@ def main():
         "snapshots, chat messages and pgvector embeddings. Redis supports BullMQ. The Python "
         "pipeline extracts documents, and FastAPI serves model requests."
     )
-    proof = "API and web production builds passed locally. Seven API tests passed across three files."
-    notes = "Public URL, application screenshots and genuine inference evidence are pending."
+    proof = ("Twelve API tests passed across six files. An encrypted PostgreSQL restore matched "
+             "source counts for tenants, documents, embeddings and executions.")
+    notes = "Public HTTPS deployment and genuine inference evidence are pending."
     story = [Paragraph("AgentSphere", styles["Title"]),
              Paragraph("Submission evidence | Priyanshu Dangi", styles["Heading2"]),
              Paragraph(intro, styles["BodyText"]),
@@ -50,6 +51,15 @@ def main():
         markdown.append(f"| {heading} | {status} | {evidence} |")
         story.extend([Paragraph(heading, styles["Heading3"]),
                       Paragraph(f"<b>{status}</b> &nbsp; {evidence}", styles["BodyText"])])
+    screenshots = sorted((HERE / "screenshots").glob("roles-*/dashboard.png"))
+    if screenshots:
+        story.extend([PageBreak(), Paragraph("Hosted browser evidence", styles["Title"])])
+        markdown.extend(["", "## Hosted browser evidence", "", "Captured during CI run 50505140934.", ""])
+    for screenshot in screenshots:
+        title = screenshot.parent.name.removeprefix("roles-").replace("-", " ")
+        markdown.append(f"- [{title}]({screenshot.relative_to(HERE).as_posix()})")
+        picture = Image(str(screenshot), width=450, height=290, kind="proportional")
+        story.append(KeepTogether([Paragraph(title, styles["Heading3"]), picture, Spacer(1, 8)]))
     (HERE / "assessment-evidence.md").write_text("\n".join(markdown) + "\n", encoding="utf-8")
     SimpleDocTemplate(str(HERE / "AgentSphere_Submission_Priyanshu_Dangi.pdf"),
                       title="AgentSphere submission evidence", author="Priyanshu Dangi").build(story)
