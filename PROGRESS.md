@@ -13,7 +13,7 @@
   - Added README entry points. These are initial scaffolds; tenant auth, persistence-backed handlers, retrieval, durable orchestration, and UI are not implemented by these additions.
   - No tests, builds, Docker execution, deployment, GitHub publication, or real model inference have been run or claimed.
 
-## Assessment Status Tracker (Evidence-Based)
+## Legacy engineering workstream tracker (not handbook numbering)
 
 | # | Assessment Area | Status | Evidence / Remaining work |
 |---|---|---|---|
@@ -88,3 +88,6 @@ The original AgentSphere handbook headings are preserved here; the earlier thema
 - `npm audit` decreased from 10 findings (2 critical, 6 high, 2 moderate) to 4 high findings (0 critical, 0 moderate). The remaining findings are Prisma 6.19.3's transitive `@prisma/config` / `deepmerge-ts` / `effect` chain. npm's available remediation requires a Prisma major path that is not safe to apply without a migration/API compatibility review, so this remains an explicit blocker rather than a fabricated clean audit.
 - Added encrypted AES-256-GCM secret creation/listing and masked metadata, plus scoped API-key create/list/revoke routes. Plaintext secrets are never returned after creation; API keys are returned only once and stored as SHA-256 hashes.
 - Hosted CI run `50495625189` passed all jobs: Prisma generation, database build, typecheck, 8 API tests, and production build. GitHub emitted only an actions/checkout Node 20 deprecation annotation.
+- Added PDF and DOCX extraction paths (pypdf/python-docx), content hashing, deterministic 384-dimensional embeddings, JSON output, and Python tests. `python -m pytest services/knowledge-pipeline -q` passes 3 tests.
+- Added tenant-authorized persistent knowledge search over non-revoked PostgreSQL chunks with role-restricted knowledge-base ACLs and source citations. This is lexical retrieval over persisted chunks; pgvector nearest-neighbor SQL is still not implemented and is not claimed.
+- CI now installs the knowledge pipeline extras and runs the Python suite.
