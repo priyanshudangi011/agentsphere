@@ -7,7 +7,7 @@ from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, Simple
 
 HERE = Path(__file__).resolve().parent
 ASSESSMENTS = [
-    ("AI SaaS frontend", "PARTIAL", "The redesigned landing, sign-in and tenant dashboards use live API data. Agent, document and approval views reuse tenant authorization. Full browser workflow coverage remains open."),
+    ("AI SaaS frontend", "PARTIAL", "Chromium verified every normal route and five roles. Owner journeys exercised agent editing, workflow publishing and execution, citations, knowledge upload, monthly budgets and scoped keys."),
     ("AI platform backend", "PARTIAL", "Authenticated tenant APIs and persisted executions are implemented. Complete workflow and background recovery evidence is pending."),
     ("AI data architecture", "PARTIAL", "Versioned Prisma migration and PostgreSQL pgvector retrieval. Isolated database and Redis reported healthy."),
     ("AI platform security", "PARTIAL", "Verified tenant and document ACLs plus API-key scope, tenant, expiry and revocation checks."),
@@ -19,7 +19,7 @@ ASSESSMENTS = [
     ("Git and prompt version governance", "PARTIAL", "Repository and version history exist. Independent review and prompt governance evidence are pending."),
     ("AI CI/CD and evaluations", "PARTIAL", "Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending."),
     ("AI safety and reliability testing", "PARTIAL", "PostgreSQL ACL, concurrent reservations and Redis stalled-job recovery pass. Outbox and approval replay drills remain open."),
-    ("AI API documentation", "PARTIAL", "OpenAPI endpoint exists. Full route and request coverage is pending."),
+    ("AI API documentation", "PARTIAL", "OpenAPI enumerates core tenant operations with path parameters and bearer authorization metadata. Full payload schemas and examples are pending."),
     ("AI SaaS deployment", "PARTIAL", "The read-only HTTPS demo uses the isolated local stack. Existing projects occupy the confirmed Render workspace's free PostgreSQL and Redis slots. An independent cloud Redis allocation is pending."),
     ("AI incident simulation", "PARTIAL", "Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending."),
 ]
@@ -36,10 +36,10 @@ def main():
     )
     proof = ("Twelve API tests passed across six files. An encrypted PostgreSQL restore matched "
              "source counts for tenants, documents, embeddings and executions.")
-    demo = "https://curious-inches-replace-wanna.trycloudflare.com"
-    notes = ("The public demo is temporary and read-only. The redesigned interface was checked on desktop "
-             "and mobile, including sign-in, sign-out, live usage and knowledge search. Permanent hosting "
-             "and genuine inference remain pending.")
+    demo = "https://cheers-playing-breaking-functional.trycloudflare.com"
+    notes = ("The public demo is temporary and read-only. Local Chromium covered authenticated owner "
+             "operations against PostgreSQL, Redis and the mock gateway. Permanent hosting, approval "
+             "side-effect recovery and genuine inference remain pending.")
     story = [Paragraph("AgentSphere", styles["Title"]),
              Paragraph("Submission evidence | Priyanshu Dangi", styles["Heading2"]),
              Paragraph(intro, styles["BodyText"]),
@@ -79,6 +79,15 @@ def main():
         markdown.append(f"- [{label}]({screenshot.relative_to(HERE).as_posix()})")
         story.append(KeepTogether([Paragraph(label, styles["Heading3"]),
                                   Image(str(screenshot), width=450, height=450, kind="proportional")]))
+    current = sorted((HERE / "screenshots/current").glob("*.png"))
+    if current:
+        story.extend([PageBreak(), Paragraph("Current Chromium verification", styles["Title"])])
+        markdown.extend(["", "## Current Chromium verification", ""])
+    for screenshot in current:
+        label = screenshot.stem.replace("-", " ").capitalize()
+        markdown.append(f"- [{label}]({screenshot.relative_to(HERE).as_posix()})")
+        story.append(KeepTogether([Paragraph(label, styles["Heading3"]),
+                                  Image(str(screenshot), width=450, height=300, kind="proportional")]))
     (HERE / "assessment-evidence.md").write_text("\n".join(markdown) + "\n", encoding="utf-8")
     SimpleDocTemplate(str(HERE / "AgentSphere_Submission_Priyanshu_Dangi.pdf"),
                       title="AgentSphere submission evidence", author="Priyanshu Dangi").build(story)

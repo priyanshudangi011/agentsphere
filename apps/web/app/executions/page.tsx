@@ -1,5 +1,69 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, session } from '../lib/api';
-type Run={id:string;status:string;stepCount:number;currentNodeKey?:string;totalCostMicrocents?:number;createdAt:string;completedAt?:string};
-export default function Executions(){const [runs,setRuns]=useState<Run[]>([]);const [selected,setSelected]=useState<any>(null);const [message,setMessage]=useState('Loading executions…');const load=async()=>{const s=session();if(!s?.tenantId){setMessage('Sign in to view tenant executions');return}try{const r=await api<{data:Run[]}>(`/tenants/${s.tenantId}/executions`);setRuns(r.data);setMessage(`${r.data.length} persisted executions`)}catch(e){setMessage(e instanceof Error?e.message:'Unable to load executions')}};useEffect(()=>{load()},[]);const open=async(id:string)=>{const s=session();if(!s?.tenantId)return;setSelected(await api<any>(`/tenants/${s.tenantId}/executions/${id}`))};const cancel=async(id:string)=>{const s=session();if(!s?.tenantId)return;try{await api(`/tenants/${s.tenantId}/executions/${id}/cancel`,{method:'POST'});await load();if(selected?.id===id)await open(id)}catch(e){setMessage(e instanceof Error?e.message:'Cancellation failed')}};const approval=async(id:string,action:'decision'|'resume')=>{const s=session();if(!s?.tenantId)return;try{await api(`/tenants/${s.tenantId}/approvals/${id}/${action}`,{method:'POST',body:JSON.stringify(action==='decision'?{decision:'APPROVED'}:{})});await load();if(selected)await open(selected.id)}catch(e){setMessage(e instanceof Error?e.message:'Approval action failed')}};return <main style={{maxWidth:1180,margin:'32px auto',padding:24,fontFamily:'system-ui'}}><header style={{display:'flex',justifyContent:'space-between'}}><div><a href="/dashboard">← Workspace</a><h1>Execution monitoring</h1><p>{message}</p></div><button onClick={load}>Refresh</button></header><div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:20}}><section>{runs.map(r=><button key={r.id} onClick={()=>open(r.id)} style={{display:'block',width:'100%',textAlign:'left',padding:16,margin:'8px 0',border:'1px solid #ddd',borderRadius:10,background:selected?.id===r.id?'#eef2ff':'white'}}><b>{r.id}</b><div>{r.status} · {r.stepCount} steps · {(r.totalCostMicrocents??0)/100}¢</div><small>{new Date(r.createdAt).toLocaleString()}</small></button>)}</section><section>{selected?<><h2>{selected.status}</h2><p>Current node: {selected.currentNodeKey||'—'} · cost {(selected.totalCostMicrocents??0)/100}¢</p>{['QUEUED','RUNNING','AWAITING_APPROVAL'].includes(selected.status)&&<button onClick={()=>cancel(selected.id)}>Cancel execution</button>}<h3>Checkpoints</h3>{(selected.checkpoints||[]).map((c:any)=><div key={c.id}>#{c.stepIndex} {c.phase} · {c.nodeKey}</div>)}<h3>Approvals</h3>{(selected.approvals||[]).map((a:any)=><div key={a.id} style={{padding:8,border:'1px solid #ddd',margin:'6px 0'}}>{a.toolName} · {a.status}{a.status==='PENDING'&&<button onClick={()=>approval(a.id,'decision')} style={{marginLeft:8}}>Approve</button>}{a.status==='APPROVED'&&<button onClick={()=>approval(a.id,'resume')} style={{marginLeft:8}}>Resume</button>}</div>)}<h3>Steps</h3>{(selected.steps||[]).map((s:any)=><div key={s.id}>#{s.stepIndex} {s.nodeKey} · {s.status}</div>)}</>:<p>Select an execution to inspect its persisted timeline.</p>}</section></div></main>}
+import '../knowledge/knowledge.css';
+import './executions.css';
+
+type Run = { id: string; status: string; stepCount: number; currentNodeKey?: string; totalCostMicrocents?: number; createdAt: string };
+type Detail = Run & {
+  checkpoints: {id:string; stepIndex:number; phase:string; nodeKey:string}[];
+  steps: {id:string; stepIndex:number; nodeKey:string; status:string}[];
+  approvalRequests: {id:string; toolName:string; status:string; expiresAt:string}[];
+};
+function tenant() {
+  const current = session();
+  if (!current?.token || !current.tenantId) throw new Error('Sign in to view executions.');
+  return '/tenants/' + encodeURIComponent(current.tenantId);
+}
+export default function Executions() {
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [selected, setSelected] = useState<Detail>();
+  const [role, setRole] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const fail = (failure: unknown) => setError(failure instanceof Error ? failure.message : 'Execution request failed.');
+  async function load() { setRuns((await api<{data:Run[]}>(tenant() + '/executions')).data); }
+  async function open(id: string) { setSelected(await api<Detail>(tenant() + '/executions/' + encodeURIComponent(id))); }
+  async function request(operation: () => Promise<unknown>) {
+    setBusy(true); setError('');
+    try { await operation(); } catch (failure) { fail(failure); } finally { setBusy(false); }
+  }
+  useEffect(() => { void request(async () => {
+    const identity = await api<{role:string;readOnly?:boolean}>('/auth/me');
+    setRole(identity.role);
+    setReadOnly(identity.readOnly === true);
+    await load();
+  }); }, []);
+  const canApprove = !readOnly && ['ORG_OWNER','WORKFLOW_OPERATOR'].includes(role);
+  const canCancel = !readOnly && (canApprove || role === 'AI_BUILDER');
+  async function update(path:string, body?:object) {
+    await api(tenant() + path, { method:'POST', ...(body ? {body:JSON.stringify(body)} : {}) });
+    await load();
+    if (selected) await open(selected.id);
+  }
+  return <main className="knowledge-page execution-page">
+    <header className="knowledge-heading"><div><Link href="/dashboard">← Workspace</Link><h1>Execution monitoring</h1></div>
+      <button disabled={busy} onClick={() => request(async () => { await load(); if (selected) await open(selected.id); })}>Refresh</button>
+    </header>
+    <p role="status">{busy ? 'Loading executions…' : runs.length + ' persisted executions'}</p>
+    {error && <p role="alert" className="knowledge-error">{error}</p>}
+    <div className="execution-columns">
+      <section aria-label="Executions">{runs.map(run => <button key={run.id} className="execution-row" aria-pressed={selected?.id === run.id} disabled={busy} onClick={() => request(() => open(run.id))}>
+        <strong>{run.status} · {run.stepCount} steps</strong><small>{run.id}</small><small>{new Date(run.createdAt).toLocaleString()} · {(run.totalCostMicrocents ?? 0).toLocaleString()} microcents</small>
+      </button>)}</section>
+      <section className="knowledge-item execution-detail">{selected ? <>
+        <h2>{selected.status}</h2><p>Current node {selected.currentNodeKey ?? '—'} · {(selected.totalCostMicrocents ?? 0).toLocaleString()} microcents</p>
+        {canCancel && ['QUEUED','RUNNING','AWAITING_APPROVAL'].includes(selected.status) && <button disabled={busy} onClick={() => request(() => update('/executions/' + selected.id + '/cancel'))}>Cancel execution</button>}
+        <h3>Checkpoints</h3>{selected.checkpoints.length ? <ol>{selected.checkpoints.map(checkpoint => <li key={checkpoint.id}>#{checkpoint.stepIndex} {checkpoint.phase} · {checkpoint.nodeKey}</li>)}</ol> : <p>No checkpoints recorded.</p>}
+        <h3>Approvals</h3>{selected.approvalRequests.length ? selected.approvalRequests.map(approval => <div className="execution-approval" key={approval.id}>
+          <span>{approval.toolName} · {approval.status}</span>
+          {canApprove && approval.status === 'PENDING' && new Date(approval.expiresAt) > new Date() && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/decision', {decision:'APPROVED'}))}>Approve</button>}
+          {canApprove && approval.status === 'APPROVED' && selected.status === 'AWAITING_APPROVAL' && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/resume'))}>Resume</button>}
+        </div>) : <p>No approval requests.</p>}
+        <h3>Steps</h3>{selected.steps.length ? <ol>{selected.steps.map(step => <li key={step.id}>#{step.stepIndex} {step.nodeKey} · {step.status}</li>)}</ol> : <p>No steps recorded.</p>}
+      </> : <p>Select an execution to inspect its status, checkpoints and approvals.</p>}</section>
+    </div>
+  </main>;
+}

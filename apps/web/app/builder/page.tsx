@@ -1,23 +1,113 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import { ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState, type Connection, type Edge, type Node } from '@xyflow/react';
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { ReactFlow, Background, Controls, MiniMap, useNodesState, useEdgesState, addEdge, type Node, type Edge } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './builder.css';
 import { api, session } from '../lib/api';
 
-type Workflow = { id: string; name: string; slug: string; publishedVersionId?: string | null; versions?: Array<{ id: string; status: string; graphJson: { nodes: Array<{ id?: string; key?: string; type: string; label?: string; x?: number; y?: number }>; edges: Array<{ source: string; target: string }> } }> };
-const starter: Node[] = [{ id: 'start', position: { x: 50, y: 140 }, data: { label: '◉ Start' }, type: 'input' }, { id: 'retrieve', position: { x: 300, y: 140 }, data: { label: '⌕ Knowledge retrieval' } }, { id: 'model', position: { x: 570, y: 140 }, data: { label: '✳ Model invocation' } }, { id: 'end', position: { x: 840, y: 140 }, data: { label: '✓ End' }, type: 'output' }];
-const toGraph = (nodes: Node[], edges: Edge[]) => ({ nodes: nodes.map(n => ({ id: n.id, type: String(n.data.label).toLowerCase().includes('start') ? 'start' : String(n.data.label).toLowerCase().includes('end') ? 'end' : 'model', config: {} })), edges: edges.map(e => ({ source: e.source, target: e.target })) });
+const palette = { user_input: 'User input', prompt: 'Prompt', knowledge_retrieval: 'Knowledge retrieval', model: 'Model', condition: 'Condition', tool: 'Tool', approval: 'Human approval', transform: 'Transform', response: 'Response' };
+type Config = Record<string, unknown>;
+type SavedNode = { id?: string; key?: string; type: string; label?: string; x?: number; y?: number; config?: Config };
+type Workflow = { id: string; name: string; publishedVersionId?: string | null; versions?: {status: string; graphJson: { nodes: SavedNode[]; edges: {source:string;target:string}[] }}[] };
+type CanvasNode = Node<{label:string; kind:string; config:Config}>;
+const starter: CanvasNode[] = ['start', 'end'].map((kind, index) => ({ id: kind, position: {x: 90 + index * 280, y: 140}, data: {label: kind === 'start' ? 'Start' : 'End', kind, config: {}}, type: index ? 'output' : 'input' }));
+const starterEdges: Edge[] = [{id: 'start-end', source: 'start', target: 'end'}];
+function root() {
+  const credentials = session();
+  if (!credentials?.token || !credentials.tenantId) throw new Error('Sign in to open the workflow builder.');
+  return '/tenants/' + encodeURIComponent(credentials.tenantId);
+}
 export default function Builder() {
-  const [nodes, setNodes, onNodesChange] = useNodesState(starter); const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([{ id: 'e1', source: 'start', target: 'retrieve' }, { id: 'e2', source: 'retrieve', target: 'model' }, { id: 'e3', source: 'model', target: 'end' }]);
-  const [workflows, setWorkflows] = useState<Workflow[]>([]); const [selected, setSelected] = useState<Workflow | null>(null); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false);
-  const state = session();
-  const load = useCallback(async () => { if (!state?.tenantId) return; setBusy(true); try { const result = await api<{ data: Workflow[] }>(`/tenants/${state.tenantId}/workflows`); setWorkflows(result.data); } catch (e) { setMessage(e instanceof Error ? e.message : 'Unable to load workflows'); } finally { setBusy(false); } }, [state?.tenantId]);
-  useEffect(() => { void load(); }, [load]);
-  const loadWorkflow = (workflow: Workflow) => { const version = workflow.versions?.[0]; if (!version) return; const graph = version.graphJson; setNodes(graph.nodes.map((n, i) => ({ id: n.id ?? n.key ?? `node-${i}`, position: { x: n.x ?? i * 220, y: n.y ?? 140 }, data: { label: n.label ?? n.type } }))); setEdges(graph.edges.map((e, i) => ({ id: `e-${i}`, source: e.source, target: e.target }))); setSelected(workflow); setMessage(`Loaded ${workflow.name} (${version.status})`); };
-  const save = async () => { if (!state?.tenantId) return setMessage('Sign in and set a tenant before saving'); setBusy(true); try { const result = await api<Workflow>(`/tenants/${state.tenantId}/workflows`, { method: 'POST', body: JSON.stringify({ slug: `support-${Date.now()}`, name: 'Support escalation', graph: toGraph(nodes, edges) }) }); setSelected(result); setMessage('Draft saved'); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : 'Unable to save'); } finally { setBusy(false); } };
-  const publish = async () => { if (!state?.tenantId || !selected) return setMessage('Load or save a workflow first'); setBusy(true); try { await api(`/tenants/${state.tenantId}/workflows/${selected.id}/publish`, { method: 'POST' }); setMessage('Published version created; previous published versions were archived'); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : 'Unable to publish'); } finally { setBusy(false); } };
-  const execute = async () => { if (!state?.tenantId || !selected) return setMessage('Select a workflow first'); try { const result = await api<{ execution: { id: string } }>(`/tenants/${state.tenantId}/executions`, { method: 'POST', body: JSON.stringify({ workflowId: selected.id, input: { query: 'Run support escalation' }, idempotencyKey: `ui-${selected.id}-${Date.now()}` }) }); setMessage(`Execution queued: ${result.execution.id}`); } catch (e) { setMessage(e instanceof Error ? e.message : 'Unable to execute'); } };
-  const addNode = () => setNodes(current => [...current, { id: `tool-${current.length}`, position: { x: 250 + current.length * 20, y: 320 }, data: { label: '⚙ Sandbox tool' } }]); const onConnect = useCallback((connection: Connection) => setEdges(current => addEdge(connection, current)), [setEdges]);
-  return <main className="builder"><header><a href="/dashboard">← Workspace</a><b>◈ Workflow builder</b><span><button onClick={addNode}>+ Add node</button><button onClick={save} disabled={busy}>Save draft</button><button onClick={publish} disabled={busy || !selected}>Publish</button><button className="publish" onClick={execute} disabled={!selected}>Execute</button></span></header>{message && <div className="builder-error">{message}</div>}<section className="builder-body"><aside><small>WORKFLOW LIBRARY</small><h1>Support escalation</h1><select value={selected?.id ?? ''} onChange={e => { const item = workflows.find(w => w.id === e.target.value); if (item) loadWorkflow(item); }}><option value="">Select workflow…</option>{workflows.map(w => <option key={w.id} value={w.id}>{w.name} · {w.versions?.[0]?.status ?? 'draft'}</option>)}</select><p>Published versions are immutable at execution time.</p><h3>Node palette</h3>{['User input','Prompt','Knowledge retrieval','Model invocation','Condition','Tool call','Human approval','Transform','Response'].map(x => <div className="palette" key={x}>＋ {x}</div>)}</aside><div className="flow-area"><ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} fitView><Background color="#293146" gap={24}/><Controls/><MiniMap/></ReactFlow></div></section></main>;
+  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(starter);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(starterEdges);
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
+  const [selected, setSelected] = useState<Workflow>();
+  const [selectedNode, setSelectedNode] = useState<string>();
+  const [name, setName] = useState('New workflow');
+  const [input, setInput] = useState('');
+  const [message, setMessage] = useState('Loading workflows…');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const fail = (failure: unknown) => setError(failure instanceof Error ? failure.message : 'Workflow request failed.');
+  async function refresh() { const list = await api<{data: Workflow[]}>(root() + '/workflows'); setWorkflows(list.data); return list.data; }
+  useEffect(() => { refresh().then(() => setMessage('')).catch(failure => { setMessage(''); fail(failure); }); }, []);
+  function open(id: string) {
+    setError(''); setSelectedNode(undefined);
+    const workflow = workflows.find(item => item.id === id);
+    const version = workflow?.versions?.[0];
+    setSelected(workflow);
+    setName(workflow?.name ?? 'New workflow');
+    setNodes(version ? version.graphJson.nodes.map((node, index) => {
+      const config = node.config ?? {};
+      const position = config.canvas as {x:number;y:number} | undefined;
+      return { id: node.id ?? node.key ?? 'node-' + index, type: node.type === 'start' ? 'input' : node.type === 'end' ? 'output' : 'default',
+        position: position ?? {x: node.x ?? index * 220, y: node.y ?? 140},
+        data: { label: String(config.label ?? node.label ?? palette[node.type as keyof typeof palette] ?? node.type), kind: node.type, config } };
+    }) : starter);
+    setEdges(version ? version.graphJson.edges.map((edge,index) => ({ ...edge, id: 'edge-' + index })) : starterEdges);
+    setMessage(version ? 'Loaded ' + version.status.toLowerCase() + ' version.' : '');
+  }
+  function add(kind: keyof typeof palette) {
+    const id = crypto.randomUUID();
+    setNodes(current => [...current, { id, position: {x: 180 + current.length * 30, y: 240}, data: {label: palette[kind], kind, config: {}} }]);
+    setSelectedNode(id);
+  }
+  function saveLabel(label: string) {
+    setNodes(previous => previous.map(node => node.id === selectedNode ? { ...node, data: { ...node.data, label } } : node));
+  }
+  function saveTool(name: string) {
+    setNodes(previous => previous.map(node => node.id === selectedNode ? { ...node,
+      data: { ...node.data, config: { ...node.data.config, toolName: name } } } : node));
+  }
+  async function action(type: 'validate' | 'save' | 'publish' | 'execute') {
+    setBusy(true); setMessage(''); setError('');
+    try {
+      const endpoint = root();
+      const graph = { nodes: nodes.map(node => ({ id: node.id, type: node.data.kind, config: { ...node.data.config, label: node.data.label, canvas: node.position } })), edges: edges.map(({source,target}) => ({source,target})) };
+      if (type === 'validate') {
+        await api('/workflows/validate', {method:'POST',body:JSON.stringify(graph)});
+        setMessage('Workflow is valid.');
+      } else if (type === 'save') {
+        const saved = await api<Workflow>(endpoint + '/workflows' + (selected ? '/' + selected.id + '/versions' : ''), {
+          method:'POST', body:JSON.stringify(selected ? {graph} : {name:name.trim(),slug:'workflow-' + crypto.randomUUID(),graph}),
+        });
+        setSelected(saved); await refresh(); setMessage('Draft version saved.');
+      } else if (selected && type === 'publish') {
+        await api(endpoint + '/workflows/' + selected.id + '/publish', { method: 'POST' });
+        setSelected((await refresh()).find(item => item.id === selected.id));
+        setMessage('Latest saved version published.');
+      } else if (selected && type === 'execute') {
+        const created = await api<{execution:{id:string}}>(endpoint + '/executions', {method:'POST',body:JSON.stringify({
+          workflowId:selected.id, input:{query:input}, idempotencyKey:crypto.randomUUID(),
+        })});
+        const run = await api<{ status: string }>(endpoint + '/executions/' + created.execution.id + '/run', {method:'POST'});
+        setMessage('Execution ' + created.execution.id + ' · ' + run.status);
+      }
+    } catch (failure) { fail(failure); }
+    finally { setBusy(false); }
+  }
+  const node = nodes.find(candidate => candidate.id === selectedNode);
+  return <main className="builder">
+    <header><Link href="/dashboard">← Workspace</Link><b>Workflow builder</b><div>
+      <button disabled={busy} onClick={() => action('validate')}>Validate</button>
+      <button disabled={busy || name.trim().length < 2} onClick={() => action('save')}>Save draft</button>
+      <button disabled={busy || !selected || selected.versions?.[0]?.status === 'PUBLISHED'} onClick={() => action('publish')}>Publish</button>
+      <button className="publish" disabled={busy || !selected?.publishedVersionId} onClick={() => action('execute')}>Execute</button>
+    </div></header>
+    <section className="builder-body"><aside>
+      <label>Workflow library<select value={selected?.id ?? ''} onChange={event => open(event.target.value)}><option value="">New workflow</option>{workflows.map(workflow => <option key={workflow.id} value={workflow.id}>{workflow.name}</option>)}</select></label>
+      {!selected && <label>Workflow name<input value={name} maxLength={120} onChange={event => setName(event.target.value)}/></label>}
+      <label>Execution input<input value={input} maxLength={4000} onChange={event => setInput(event.target.value)}/></label>
+      <h3>Node palette</h3><div className="builder-palette">{Object.entries(palette).map(([kind,label]) => <button key={kind} onClick={() => add(kind as keyof typeof palette)}>＋ {label}</button>)}</div>
+      {node && <section className="builder-config"><h3>Selected node</h3><label>Node label<input value={node.data.label} onChange={event => saveLabel(event.target.value)}/></label>
+        {node.data.kind === 'tool' && <label>Authorized tool name<input value={String(node.data.config.toolName ?? '')} onChange={event => saveTool(event.target.value)}/></label>}
+      </section>}
+      {(message || busy) && <p role="status">{busy ? 'Working…' : message}</p>}{error && <p role="alert">{error}</p>}
+      <Link href="/executions">View execution logs</Link>
+    </aside><div className="flow-area"><ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
+      onConnect={connection => setEdges(previous => addEdge(connection, previous))} onNodeClick={(_event, item) => setSelectedNode(item.id)} fitView>
+      <Background color="#293146" gap={24}/><Controls/><MiniMap/>
+    </ReactFlow></div></section>
+  </main>;
 }

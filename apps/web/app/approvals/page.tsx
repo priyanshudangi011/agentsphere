@@ -24,8 +24,8 @@ export default function Approvals() {
   useEffect(() => {
     async function initialize() {
       try {
-        const identity = await api<{role: string}>('/auth/me');
-        setEditable(['ORG_OWNER', 'WORKFLOW_OPERATOR'].includes(identity.role));
+        const identity = await api<{role: string; readOnly?: boolean}>('/auth/me');
+        setEditable(!identity.readOnly && ['ORG_OWNER', 'WORKFLOW_OPERATOR'].includes(identity.role));
         await load();
       } catch (failure) { fail(failure); }
       finally { setBusy(false); }

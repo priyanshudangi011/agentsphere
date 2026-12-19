@@ -1,8 +1,9 @@
 # Temporary AgentSphere HTTPS demo
 
-- Website: https://curious-inches-replace-wanna.trycloudflare.com
-- API base: https://curious-inches-replace-wanna.trycloudflare.com/api/v1
-- API readiness: https://curious-inches-replace-wanna.trycloudflare.com/readyz
+- Website: https://cheers-playing-breaking-functional.trycloudflare.com/home
+- Demo sign-in: https://cheers-playing-breaking-functional.trycloudflare.com/demo
+- API readiness: https://cheers-playing-breaking-functional.trycloudflare.com/readyz
+- OpenAPI: https://cheers-playing-breaking-functional.trycloudflare.com/api/v1/openapi.json
 
 The tunnel forwards to a loopback proxy that exposes only a read allowlist and a synthetic operator login. Database and Redis remain in the AgentSphere Compose project. The gateway is internal. The proxy uses opaque per-demo session tokens and keeps API bearer credentials server-side. The public demo cannot run workflows, upload documents or make infrastructure changes.
 

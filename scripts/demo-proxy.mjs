@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 
 const web = 'http://127.0.0.1:3218';
-const api = 'http://127.0.0.1:4208';
+const api = 'http://127.0.0.1:' + (process.env.AGENTSPHERE_DEMO_API_PORT ?? '4208');
 const sessions = new Map();
 let lastLogin = 0;
 const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -27,7 +27,7 @@ createServer(async (req, res) => {
   try {
     const { pathname, search } = new URL(req.url, 'http://localhost');
     const read = req.method === 'GET' || req.method === 'HEAD';
-    if (read && (pathname === '/' || pathname === '/login')) return reply(res, 200, page, 'text/html; charset=utf-8');
+    if (read && ['/', '/demo', '/login'].includes(pathname)) return reply(res, 200, page, 'text/html; charset=utf-8');
     if (read && pathname === '/demo-session.js') return reply(res, 200, client, 'text/javascript; charset=utf-8');
     if (req.method === 'POST' && pathname === '/demo-session') {
       const now = Date.now();
@@ -47,6 +47,7 @@ createServer(async (req, res) => {
     }
     if (!read) return reply(res, 405, '{"error":{"message":"Public demo is read only"}}');
     let upstream;
+    let executionDetail = false;
     const headers = {};
     if (pathname.startsWith('/api/') || pathname === '/readyz' || pathname === '/healthz') {
       const publicRead = ['/readyz', '/healthz', '/api/v1', '/api/v1/openapi.json'].includes(pathname);
@@ -54,19 +55,32 @@ createServer(async (req, res) => {
         const session = sessions.get(req.headers.authorization?.replace(/^Bearer /, ''));
         if (!session || session.expires <= Date.now()) return reply(res, 401, '{"error":{"message":"Open a demo session first"}}');
         const prefix = '/api/v1/tenants/' + session.tenantId;
-        const allowed = ['/dashboard', '/executions', '/agents', '/approvals', '/workflows', '/knowledge/vector-search', '/knowledge/documents'];
-        if (pathname !== '/api/v1/auth/me' && !allowed.some(route => pathname === prefix + route)) {
+        const allowed = ['/dashboard', '/budget', '/executions', '/agents', '/approvals', '/workflows', '/knowledge/vector-search', '/knowledge/documents'];
+        executionDetail = pathname.startsWith(prefix + '/executions/') && /^[a-z0-9]+$/.test(pathname.slice((prefix + '/executions/').length));
+        if (pathname !== '/api/v1/auth/me' && !executionDetail && !allowed.some(route => pathname === prefix + route)) {
           return reply(res, 403, '{"error":{"message":"This resource is outside the public demo"}}');
         }
         headers.Authorization = 'Bearer ' + session.accessToken;
       }
       upstream = api + pathname + search;
     } else {
-      if (!['/home', '/dashboard', '/agents', '/approvals', '/executions', '/knowledge', '/builder', '/playground', '/favicon.ico'].includes(pathname)
+      if (!['/home', '/dashboard', '/agents', '/approvals', '/usage', '/executions', '/knowledge', '/favicon.ico'].includes(pathname)
           && !pathname.startsWith('/_next/static/')) return reply(res, 404, '{"error":{"message":"Not found"}}');
       upstream = web + (pathname === '/home' ? '/' : pathname) + search;
     }
     const response = await fetch(upstream, { headers, method: req.method, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    if (req.method === 'GET' && response.ok && pathname === '/api/v1/auth/me') {
+      return reply(res, response.status, JSON.stringify({ ...(await response.json()), readOnly: true }));
+    }
+    if (req.method === 'GET' && response.ok && executionDetail) {
+      const { id, status, stepCount, currentNodeKey, totalCostMicrocents, createdAt, checkpoints, steps, approvalRequests } = await response.json();
+      return reply(res, response.status, JSON.stringify({
+        id, status, stepCount, currentNodeKey, totalCostMicrocents, createdAt,
+        checkpoints: checkpoints.map(({id, stepIndex, phase, nodeKey}) => ({id, stepIndex, phase, nodeKey})),
+        steps: steps.map(({id, stepIndex, nodeKey, status}) => ({id, stepIndex, nodeKey, status})),
+        approvalRequests: approvalRequests.map(({id, toolName, status, expiresAt}) => ({id, toolName, status, expiresAt})),
+      }));
+    }
     const type = response.headers.get('content-type') ?? 'application/octet-stream';
     res.writeHead(response.status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     if (response.body) Readable.fromWeb(response.body).pipe(res);

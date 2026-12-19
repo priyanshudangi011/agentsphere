@@ -27,7 +27,7 @@ export default function Home() {
         <span className="as-kicker"><span/> Governed AI workspace</span>
         <h1>Build AI agents<br/>with <em>control.</em></h1>
         <p>Design workflows, connect trusted knowledge, and keep human oversight on consequential actions in one workspace.</p>
-        <div className="as-actions"><Link href="/login" className="as-primary">Open workspace <ArrowRight size={17}/></Link><a href="https://curious-inches-replace-wanna.trycloudflare.com" className="as-secondary">Explore the demo</a></div>
+        <div className="as-actions"><Link href="/login" className="as-primary">Open workspace <ArrowRight size={17}/></Link><a href="/demo" className="as-secondary">Explore the demo</a></div>
         <div className="as-trust"><ShieldCheck size={16}/> Tenant isolation <span/> <CheckCircle2 size={16}/> Human approvals</div>
       </div>
       <div className="as-preview" aria-label="Workflow example">

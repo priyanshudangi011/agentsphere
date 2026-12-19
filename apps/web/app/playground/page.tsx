@@ -3,8 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, session } from '../lib/api';
 import './playground.css';
 
-type Option = { id: string; name?: string; title?: string };
-type Message = { id: string; role: string; content: string; providerMode?: string; modelName?: string };
+type Option = { id: string; name?: string; title?: string; isActive?: boolean };
+type Message = { id: string; role: string; content: string; providerMode?: string; modelName?: string; citationsJson?: { chunkId: string; title: string }[] };
 export default function Playground() {
   const [agents, setAgents] = useState<Option[]>([]);
   const [threads, setThreads] = useState<Option[]>([]);
@@ -25,7 +25,7 @@ export default function Playground() {
       const [available, saved] = await Promise.all([
         api<{data: Option[]}>(root + '/agents'), api<{data: Option[]}>(root + '/playground'),
       ]);
-      setAgents(available.data);
+      setAgents(available.data.filter(agent => agent.isActive !== false));
       setThreads(saved.data);
     }
     load().catch(handleError);
@@ -75,8 +75,10 @@ export default function Playground() {
       </aside>
       <div className="chat">
         {error && <p role="alert">{error}</p>}
-        <div className="messages">{messages.map(message => <div className={'message ' + message.role} key={message.id}>
-          <div>{message.content}{message.role === 'assistant' && <small>{message.providerMode === 'mock' ? 'Deterministic mock' : 'Model gateway'} · {message.modelName}</small>}</div>
+        <div className="messages">{!messages.length && <div className="play-empty"><h2>{thread ? 'Start the conversation' : 'Open a conversation'}</h2><p>{thread ? 'Ask about your workspace knowledge to see retrieved sources alongside the reply.' : 'Choose a saved conversation or select an agent and start a new one.'}</p></div>}{messages.map(message => <div className={'message ' + message.role} key={message.id}>
+          <div>{message.content}{message.role === 'assistant' && <small>{message.providerMode === 'mock' ? 'Deterministic mock' : 'Model gateway'} · {message.modelName}</small>}
+            {!!message.citationsJson?.length && <details><summary>Retrieved sources ({message.citationsJson.length})</summary><ul>{message.citationsJson.map(source => <li key={source.chunkId}>{source.title}</li>)}</ul></details>}
+          </div>
         </div>)}</div>
         <form className="composer" onSubmit={send}>
           <input aria-label="Message" value={input} maxLength={4000} disabled={!thread || busy} onChange={event => setInput(event.target.value)} />

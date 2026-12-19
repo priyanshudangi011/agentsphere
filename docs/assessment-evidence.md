@@ -4,13 +4,13 @@ Next.js calls the Express API for tenant-scoped operations. PostgreSQL stores wo
 
 Twelve API tests passed across six files. An encrypted PostgreSQL restore matched source counts for tenants, documents, embeddings and executions.
 
-The public demo is temporary and read-only. The redesigned interface was checked on desktop and mobile, including sign-in, sign-out, live usage and knowledge search. Permanent hosting and genuine inference remain pending.
+The public demo is temporary and read-only. Local Chromium covered authenticated owner operations against PostgreSQL, Redis and the mock gateway. Permanent hosting, approval side-effect recovery and genuine inference remain pending.
 
-[Temporary demo](https://curious-inches-replace-wanna.trycloudflare.com) · [API readiness](https://curious-inches-replace-wanna.trycloudflare.com/readyz)
+[Temporary demo](https://cheers-playing-breaking-functional.trycloudflare.com) · [API readiness](https://cheers-playing-breaking-functional.trycloudflare.com/readyz)
 
 | Assessment | Status | Evidence |
 |---|---|---|
-| 01 AI SaaS frontend | PARTIAL | The redesigned landing, sign-in and tenant dashboards use live API data. Agent, document and approval views reuse tenant authorization. Full browser workflow coverage remains open. |
+| 01 AI SaaS frontend | PARTIAL | Chromium verified every normal route and five roles. Owner journeys exercised agent editing, workflow publishing and execution, citations, knowledge upload, monthly budgets and scoped keys. |
 | 02 AI platform backend | PARTIAL | Authenticated tenant APIs and persisted executions are implemented. Complete workflow and background recovery evidence is pending. |
 | 03 AI data architecture | PARTIAL | Versioned Prisma migration and PostgreSQL pgvector retrieval. Isolated database and Redis reported healthy. |
 | 04 AI platform security | PARTIAL | Verified tenant and document ACLs plus API-key scope, tenant, expiry and revocation checks. |
@@ -22,7 +22,7 @@ The public demo is temporary and read-only. The redesigned interface was checked
 | 10 Git and prompt version governance | PARTIAL | Repository and version history exist. Independent review and prompt governance evidence are pending. |
 | 11 AI CI/CD and evaluations | PARTIAL | Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending. |
 | 12 AI safety and reliability testing | PARTIAL | PostgreSQL ACL, concurrent reservations and Redis stalled-job recovery pass. Outbox and approval replay drills remain open. |
-| 13 AI API documentation | PARTIAL | OpenAPI endpoint exists. Full route and request coverage is pending. |
+| 13 AI API documentation | PARTIAL | OpenAPI enumerates core tenant operations with path parameters and bearer authorization metadata. Full payload schemas and examples are pending. |
 | 14 AI SaaS deployment | PARTIAL | The read-only HTTPS demo uses the isolated local stack. Existing projects occupy the confirmed Render workspace's free PostgreSQL and Redis slots. An independent cloud Redis allocation is pending. |
 | 15 AI incident simulation | PARTIAL | Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending. |
 
@@ -42,3 +42,11 @@ Captured during CI run 50505140934.
 - [Knowledge](screenshots/redesign/knowledge.png)
 - [Landing mobile](screenshots/redesign/landing-mobile.png)
 - [Landing](screenshots/redesign/landing.png)
+
+## Current Chromium verification
+
+- [Approvals](screenshots/current/approvals.png)
+- [Builder](screenshots/current/builder.png)
+- [Landing](screenshots/current/landing.png)
+- [Public dashboard](screenshots/current/public-dashboard.png)
+- [Usage](screenshots/current/usage.png)
