@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: agentsphere-postgres
+    environment:
+      POSTGRES_DB: agentsphere
+      POSTGRES_USER: agentsphere
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentsphere_local_dev_pw}
+    ports:
+      - "5439:5432"
+    volumes:
+      - agentsphere_pgdata:/var/lib/postgresql/data
+    networks: [agentsphere]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentsphere -d agentsphere"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    container_name: agentsphere-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6389:6379"
+    volumes:
+      - agentsphere_redisdata:/data
+    networks: [agentsphere]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+networks:
+  agentsphere:
+    name: agentsphere-net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.250.250.0/24
+volumes:
+  agentsphere_pgdata:
+    name: agentsphere-pgdata
+  agentsphere_redisdata:
+    name: agentsphere-redisdata
+
+

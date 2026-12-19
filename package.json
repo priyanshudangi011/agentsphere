@@ -1,0 +1,26 @@
+{
+  "name": "agentsphere",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AgentSphere — Multi-Tenant AI Agent, Knowledge & Workflow Automation Platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@agentsphere/api run dev",
+    "dev:worker": "npm --workspace=@agentsphere/api run dev:worker",
+    "dev:web": "npm --workspace=@agentsphere/web run dev",
+    "build": "npm --workspace=@agentsphere/shared run build && npm --workspace=@agentsphere/database run build && npm --workspace=@agentsphere/api run build && npm --workspace=@agentsphere/web run build",
+    "lint": "npm --workspace=@agentsphere/shared run lint && npm --workspace=@agentsphere/api run lint && npm --workspace=@agentsphere/web run lint",
+    "typecheck": "npm --workspace=@agentsphere/shared run typecheck && npm --workspace=@agentsphere/database run typecheck && npm --workspace=@agentsphere/api run typecheck && npm --workspace=@agentsphere/web run typecheck",
+    "test": "npm --workspace=@agentsphere/shared run test && npm --workspace=@agentsphere/api run test && npm --workspace=@agentsphere/web run test",
+    "db:generate": "npm --workspace=@agentsphere/database run generate",
+    "db:migrate": "npm --workspace=@agentsphere/database run migrate:deploy",
+    "db:seed": "npm --workspace=@agentsphere/database run seed"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

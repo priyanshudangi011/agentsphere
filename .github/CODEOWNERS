@@ -1,0 +1,9 @@
+# AgentSphere Governance Ownership
+* @priyanshudangi011
+
+# Behavior-changing prompts, tools, security, and migrations require explicit review
+/packages/database/prisma/ @priyanshudangi011
+/packages/shared/src/permissions.ts @priyanshudangi011
+/packages/shared/src/tools.ts @priyanshudangi011
+/apps/api/src/security/ @priyanshudangi011
+/services/ai-gateway/ @priyanshudangi011

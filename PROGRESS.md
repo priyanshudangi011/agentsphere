@@ -1,0 +1,60 @@
+# AgentSphere Implementation Progress
+
+> Project 09 — Multi-Tenant AI Agent, Knowledge & Workflow Automation Platform  
+> Budget target: ₹0 | No paid subscriptions or live provider calls are enabled by default.
+
+## Log
+
+- **2026-12-19 — Workspace initialization (pre-existing)**
+  - Root npm workspace, environment examples, Prisma database package, large normalized schema, synthetic seed script, CODEOWNERS and PR template are present.
+  - Existing .env is local and must remain untracked. No evidence yet of database migration, seed execution, or service connectivity.
+- **2026-12-19 — Initial service skeleton**
+  - Added Express API health/version routes, correlation IDs, baseline workflow JSON validation, FastAPI mock/Ollama gateway adapter, and TXT/Markdown/CSV ingestion CLI with size checks and deterministic chunking.
+  - Added README entry points. These are initial scaffolds; tenant auth, persistence-backed handlers, retrieval, durable orchestration, and UI are not implemented by these additions.
+  - No tests, builds, Docker execution, deployment, GitHub publication, or real model inference have been run or claimed.
+
+## Assessment Status Tracker (Evidence-Based)
+
+| # | Assessment Area | Status | Evidence / Remaining work |
+|---|---|---|---|
+| 1 | Project Isolation & Monorepo Architecture | Partial | Dedicated folder and npm workspace exist; isolation controls and clean initial commit remain unverified |
+| 2 | Multi-Tenant PostgreSQL + pgvector Schema | Partial | Prisma schema and repeatable-seed implementation exist; schema validation/migration/seed not verified |
+| 3 | Auth, Tenant Security & Encrypted Secrets | Not Implemented | Schema has related models; no verified auth/security implementation |
+| 4 | Express API, OpenAPI & RBAC | Partial | Basic API and graph validation added; no persisted tenant-aware endpoints or accurate full OpenAPI |
+| 5 | Python Document Ingestion Pipeline | Partial | CLI supports TXT/Markdown/CSV; PDF/DOCX, durable jobs and automated checks remain |
+| 6 | Persistent Vector Retrieval & RAG | Not Implemented | No verified retrieval implementation |
+| 7 | FastAPI Model Gateway | Partial | Mock and opt-in Ollama adapter scaffold; neither smoke-tested nor authenticated/streaming |
+| 8 | Visual Workflow Builder & Orchestration | Not Implemented | API graph validation scaffold only; no UI or durable executor |
+| 9 | Tool Registry & Human Approval Engine | Not Implemented | Schema/seed artifacts only; no verified enforcement |
+| 10 | Usage Limits, Budget Reservations & Billing Sim | Not Implemented | Schema/seed artifacts only; no verified transactional enforcement |
+| 11 | AI Safety & Capstone Challenge | Not Implemented | No adversarial evidence recorded |
+| 12 | Redis, BullMQ & Outbox Reliability | Not Implemented | No worker or recovery verification |
+| 13 | Docker Infrastructure & CI/CD | Not Implemented | Docker engine was reported stopped during initialization; compose/CI verification remains |
+| 14 | 5 Role Dashboards, Playground & E2E Tests | Not Implemented | No frontend or E2E evidence |
+| 15 | Deployment, Backup/Restore & Documentation | Partial | Progress and README exist; no deployment, restore, PDF, or full documentation evidence |
+
+## Current blockers
+
+- Docker engine was reported stopped in the initial environment inspection; isolated containers have not been started.
+- Repository publication, cloud quotas, hosted CI, deployment URLs, and live model availability are unverified.
+- Treat every status above as evidence-limited. Never use seeded demo records as proof of successful runtime behavior.
+
+## Verified foundation follow-up — 2026-12-19
+
+- Installed npm workspace dependencies (230 packages audited; npm reported 10 advisories: 2 moderate, 6 high, 2 critical; online audit details were unavailable because registry DNS failed).
+- Fixed the embedding composite uniqueness error and ESM crypto import in the database package.
+- `npx prisma validate` passes; Prisma created and applied versioned migration `20261219131714_initial_schema` to the isolated PostgreSQL instance.
+- Started AgentSphere-specific PostgreSQL/pgvector and Redis containers on ports 5439/6389, with project-only volumes and an explicit private subnet after Docker's automatic pool was exhausted.
+- Ran the synthetic seed twice successfully; both reported the same expected counts (3 tenants, 20 users, 12 agents, 10 workflows, 30 documents). This is evidence the script reruns without errors; table-by-table count equality has not yet been queried independently.
+- `npm run build` passed for shared contracts, database, API, and production Next.js frontend before the final seed-only crypto fix; rerun the build after the fix is still required.
+- The API remains a minimal scaffold, and the homepage is a product landing page, not the requested five-role application. Authentication/RBAC, persistent APIs, vector retrieval, workflow execution, ingestion formats beyond TXT/Markdown/CSV, tests, security review, and deployment are not complete.
+
+## API/security checkpoint — 2026-12-19
+
+- Replaced the API scaffold with dotenv-backed Express routes for JWT login, short-lived access tokens, rotating refresh tokens with reuse detection, `/auth/me`, tenant-scoped agents/workflows/approvals/dashboard, and role checks for owner, builder, operator, and auditor actions.
+- Added explicit tenant-boundary middleware. A seeded demo token can access its own tenant and receives HTTP 403 for a different tenant identifier.
+- Added `/readyz` with a real PostgreSQL probe and fixed runtime environment loading by resolving the existing root `.env` explicitly. Verified on loopback test port 45678: `/healthz` returned `{"status":"ok"}`, `/readyz` returned `{"status":"ready","database":"ok"}`, seeded demo login succeeded, and the tenant agent query returned 4 records.
+- Added Vitest + Supertest API tests: 4 tests pass for liveness, unauthenticated access, valid graph validation, and unreachable graph rejection. Root `npm test` now completes; web has a pass-with-no-tests placeholder and remains without frontend test cases.
+- Full build remains passing after the API changes. npm still reports 10 advisories (2 moderate, 6 high, 2 critical); registry audit details were not available from the environment.
+- Remaining mandatory work is substantial: full resource APIs, encrypted secrets, persistent RAG, PDF/DOCX ingestion, orchestration workers, budget reservation enforcement, complete dashboards, E2E/security suites, deployment, GitHub publication, screenshots, and PDF submission.
+- Added a responsive `/dashboard` route with role selector for all five roles, tenant sidebar, metric cards, execution activity, approval visibility, and a workflow canvas preview. Next.js production build now includes `/dashboard` and passes with only standard CSS autoprefixer warnings.

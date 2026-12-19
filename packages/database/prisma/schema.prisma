@@ -1,0 +1,1287 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum RoleSlug {
+  ORG_OWNER
+  AI_BUILDER
+  WORKFLOW_OPERATOR
+  AUDITOR
+  PLATFORM_ADMIN
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum VersionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ToolRiskLevel {
+  READ_ONLY
+  WRITE_LOW
+  WRITE_CONSEQUENTIAL
+}
+
+enum DocumentStatus {
+  PENDING
+  INDEXING
+  INDEXED
+  FAILED
+  REVOKED
+  DELETED
+}
+
+enum AccessScope {
+  PUBLIC_IN_TENANT
+  ROLE_RESTRICTED
+  ADMIN_ONLY
+}
+
+enum IngestionStatus {
+  QUEUED
+  EXTRACTING
+  CHUNKING
+  EMBEDDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ExecutionStatus {
+  QUEUED
+  RUNNING
+  AWAITING_APPROVAL
+  RETRYING
+  COMPLETED
+  FAILED
+  CANCELLED
+  BUDGET_EXCEEDED
+}
+
+enum StepStatus {
+  PENDING
+  RUNNING
+  AWAITING_APPROVAL
+  COMPLETED
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELLED
+  CONSUMED
+}
+
+enum BudgetPeriod {
+  DAILY
+  MONTHLY
+}
+
+enum ReservationStatus {
+  RESERVED
+  RECONCILED
+  RELEASED
+  EXPIRED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID_SIMULATED
+  VOID
+}
+
+enum OutboxStatus {
+  PENDING
+  DISPATCHED
+  FAILED
+  DEAD_LETTER
+}
+
+enum JobStatus {
+  QUEUED
+  ACTIVE
+  COMPLETED
+  FAILED
+  DEAD_LETTER
+  CANCELLED
+}
+
+enum SecuritySeverity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model Tenant {
+  id                     String       @id @default(cuid())
+  slug                   String       @unique
+  name                   String
+  status                 TenantStatus @default(ACTIVE)
+  planId                 String?
+  plan                   SubscriptionPlan? @relation(fields: [planId], references: [id])
+  maxConcurrentExecutions Int         @default(5)
+  defaultLanguage        String       @default("en")
+  approvalRequiredForWriteTools Boolean @default(true)
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  memberships            Membership[]
+  invitations            Invitation[]
+  roles                  Role[]
+  sessions               Session[]
+  refreshTokens          RefreshToken[]
+  scopedApiKeys          ScopedApiKey[]
+  agents                 Agent[]
+  agentVersions          AgentVersion[]
+  prompts                Prompt[]
+  promptVersions         PromptVersion[]
+  workflows              Workflow[]
+  workflowVersions       WorkflowVersion[]
+  workflowNodes          WorkflowNode[]
+  workflowEdges          WorkflowEdge[]
+  toolDefinitions        ToolDefinition[]
+  toolPermissions        ToolPermission[]
+  providerConfigurations ProviderConfiguration[]
+  encryptedSecrets       EncryptedSecret[]
+  knowledgeBases         KnowledgeBase[]
+  knowledgeDocuments     KnowledgeDocument[]
+  documentVersions       DocumentVersion[]
+  knowledgeChunks        KnowledgeChunk[]
+  embeddings             Embedding[]
+  ingestionJobs          IngestionJob[]
+  executions             Execution[]
+  executionSteps         ExecutionStep[]
+  executionCheckpoints   ExecutionCheckpoint[]
+  toolCalls              ToolCall[]
+  approvalRequests       ApprovalRequest[]
+  approvalDecisions      ApprovalDecision[]
+  usageEvents            UsageEvent[]
+  budgetLimits           BudgetLimit[]
+  budgetReservations     BudgetReservation[]
+  simulatedInvoices      SimulatedInvoice[]
+  evaluationDatasets     EvaluationDataset[]
+  evaluationCases        EvaluationCase[]
+  evaluationRuns         EvaluationRun[]
+  auditLogs              AuditLog[]
+  securityEvents         SecurityEvent[]
+  featureFlags           FeatureFlag[]
+  outboxEvents           OutboxEvent[]
+  jobExecutions          JobExecution[]
+  idempotencyKeys        IdempotencyKey[]
+  webhookEvents          WebhookEvent[]
+  playgroundSessions     PlaygroundSession[]
+  playgroundMessages     PlaygroundMessage[]
+
+  @@index([status])
+}
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique
+  name              String
+  passwordHash      String
+  isPlatformAdmin   Boolean   @default(false)
+  isDemoUser        Boolean   @default(false)
+  isActive          Boolean   @default(true)
+  preferredTheme    String    @default("dark")
+  lastLoginAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  memberships       Membership[]
+  invitationsSent   Invitation[]       @relation("InvitationSender")
+  sessions          Session[]
+  refreshTokens     RefreshToken[]
+  scopedApiKeys     ScopedApiKey[]
+  executionsStarted Execution[]        @relation("ExecutionStarter")
+  approvalRequests  ApprovalRequest[]  @relation("ApprovalRequester")
+  approvalDecisions ApprovalDecision[] @relation("ApprovalApprover")
+  auditLogs         AuditLog[]
+  securityEvents    SecurityEvent[]
+  playgroundSessions PlaygroundSession[]
+
+  @@index([isActive])
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  tenant      Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  slug        RoleSlug
+  name        String
+  description String
+  isSystem    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  permissions     RolePermission[]
+  memberships     Membership[]
+  invitations     Invitation[]
+  toolPermissions ToolPermission[]
+
+  @@unique([tenantId, slug])
+  @@index([slug])
+}
+
+model Permission {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  resource    String
+  action      String
+  description String
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+}
+
+model RolePermission {
+  id           String     @id @default(cuid())
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model Membership {
+  id        String           @id @default(cuid())
+  tenantId  String
+  userId    String
+  roleId    String
+  status    MembershipStatus @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role   @relation(fields: [roleId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@unique([tenantId, id])
+  @@index([userId])
+  @@index([tenantId, status])
+}
+
+model Invitation {
+  id          String           @id @default(cuid())
+  tenantId    String
+  email       String
+  roleId      String
+  invitedById String
+  tokenHash   String           @unique
+  status      InvitationStatus @default(PENDING)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime         @default(now())
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  role        Role   @relation(fields: [roleId], references: [id])
+  invitedBy   User   @relation("InvitationSender", fields: [invitedById], references: [id])
+
+  @@index([tenantId, email, status])
+}
+
+model Session {
+  id            String    @id @default(cuid())
+  tenantId      String
+  userId        String
+  ipAddress     String?
+  userAgent     String?
+  revokedAt     DateTime?
+  revokeReason  String?
+  expiresAt     DateTime
+  lastActiveAt  DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@unique([tenantId, id])
+  @@index([userId, revokedAt])
+  @@index([tenantId, expiresAt])
+}
+
+model RefreshToken {
+  id            String    @id @default(cuid())
+  tenantId      String
+  userId        String
+  sessionId     String
+  familyId      String
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  usedAt        DateTime?
+  revokedAt     DateTime?
+  replacedById  String?
+  createdAt     DateTime  @default(now())
+
+  tenant        Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session       Session @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([sessionId])
+  @@index([tenantId, userId])
+}
+
+model ScopedApiKey {
+  id          String    @id @default(cuid())
+  tenantId    String
+  createdById String
+  name        String
+  keyPrefix   String
+  keyHash     String    @unique
+  scopes      String[]
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  tenant      Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, revokedAt])
+}
+
+model Prompt {
+  id               String   @id @default(cuid())
+  tenantId         String
+  slug             String
+  name             String
+  description      String?
+  activeVersionId  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant           Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  versions         PromptVersion[]
+  agentVersions    AgentVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, slug])
+}
+
+model PromptVersion {
+  id             String        @id @default(cuid())
+  tenantId       String
+  promptId       String
+  versionNumber  Int
+  systemPrompt   String
+  userTemplate   String?
+  variables      String[]      @default([])
+  changelog      String?
+  status         VersionStatus @default(DRAFT)
+  createdById    String
+  publishedAt    DateTime?
+  createdAt      DateTime      @default(now())
+
+  tenant         Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  prompt         Prompt @relation(fields: [tenantId, promptId], references: [tenantId, id], onDelete: Cascade)
+  agentVersions  AgentVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([promptId, versionNumber])
+  @@index([tenantId, status])
+}
+
+model Agent {
+  id                String   @id @default(cuid())
+  tenantId          String
+  slug              String
+  name              String
+  description       String
+  category          String   @default("general")
+  publishedVersionId String?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  versions           AgentVersion[]
+  executions         Execution[]
+  evaluationRuns     EvaluationRun[]
+  playgroundSessions PlaygroundSession[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, slug])
+}
+
+model AgentVersion {
+  id                String        @id @default(cuid())
+  tenantId          String
+  agentId           String
+  versionNumber     Int
+  promptId          String?
+  promptVersionId   String?
+  workflowId        String?
+  workflowVersionId String?
+  providerConfigId  String?
+  modelName         String
+  temperature       Float         @default(0.2)
+  maxOutputTokens   Int           @default(1024)
+  maxSteps          Int           @default(15)
+  maxModelCalls     Int           @default(6)
+  maxToolCalls      Int           @default(8)
+  maxTokensPerRun   Int           @default(12000)
+  maxCostMicrocents Int           @default(50000)
+  allowedTools      String[]      @default([])
+  allowedKbIds      String[]      @default([])
+  status            VersionStatus @default(DRAFT)
+  changelog         String?
+  createdById       String
+  publishedAt       DateTime?
+  createdAt         DateTime      @default(now())
+
+  tenant            Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent             Agent                  @relation(fields: [tenantId, agentId], references: [tenantId, id], onDelete: Cascade)
+  prompt            Prompt?                @relation(fields: [tenantId, promptId], references: [tenantId, id])
+  promptVersion     PromptVersion?         @relation(fields: [tenantId, promptVersionId], references: [tenantId, id])
+  workflow          Workflow?              @relation(fields: [tenantId, workflowId], references: [tenantId, id])
+  workflowVersion   WorkflowVersion?       @relation(fields: [tenantId, workflowVersionId], references: [tenantId, id])
+  providerConfig    ProviderConfiguration? @relation(fields: [tenantId, providerConfigId], references: [tenantId, id])
+  executions        Execution[]
+
+  @@unique([tenantId, id])
+  @@unique([agentId, versionNumber])
+  @@index([tenantId, status])
+}
+
+model Workflow {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  slug               String
+  name               String
+  description        String?
+  publishedVersionId String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  versions           WorkflowVersion[]
+  agentVersions      AgentVersion[]
+  executions         Execution[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, slug])
+}
+
+model WorkflowVersion {
+  id            String        @id @default(cuid())
+  tenantId      String
+  workflowId    String
+  versionNumber Int
+  status        VersionStatus @default(DRAFT)
+  graphJson     Json
+  isValid       Boolean       @default(false)
+  validationErrors Json?
+  createdById   String
+  publishedAt   DateTime?
+  createdAt     DateTime      @default(now())
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflow      Workflow       @relation(fields: [tenantId, workflowId], references: [tenantId, id], onDelete: Cascade)
+  nodes         WorkflowNode[]
+  edges         WorkflowEdge[]
+  agentVersions AgentVersion[]
+  executions    Execution[]
+
+  @@unique([tenantId, id])
+  @@unique([workflowId, versionNumber])
+  @@index([tenantId, status])
+}
+
+model WorkflowNode {
+  id                String   @id @default(cuid())
+  tenantId          String
+  workflowVersionId String
+  nodeKey           String
+  type              String
+  label             String
+  positionX         Float    @default(0)
+  positionY         Float    @default(0)
+  configJson        Json     @default("{}")
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflowVersion   WorkflowVersion @relation(fields: [tenantId, workflowVersionId], references: [tenantId, id], onDelete: Cascade)
+  outgoingEdges     WorkflowEdge[]  @relation("SourceNode")
+  incomingEdges     WorkflowEdge[]  @relation("TargetNode")
+
+  @@unique([tenantId, id])
+  @@unique([workflowVersionId, nodeKey])
+}
+
+model WorkflowEdge {
+  id                String   @id @default(cuid())
+  tenantId          String
+  workflowVersionId String
+  edgeKey           String
+  sourceNodeId      String
+  targetNodeId      String
+  conditionLabel    String?
+  conditionExpr     Json?
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflowVersion   WorkflowVersion @relation(fields: [tenantId, workflowVersionId], references: [tenantId, id], onDelete: Cascade)
+  sourceNode        WorkflowNode    @relation("SourceNode", fields: [tenantId, sourceNodeId], references: [tenantId, id], onDelete: Cascade)
+  targetNode        WorkflowNode    @relation("TargetNode", fields: [tenantId, targetNodeId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([workflowVersionId, edgeKey])
+}
+
+model ToolDefinition {
+  id               String        @id @default(cuid())
+  tenantId         String
+  name             String
+  version          String        @default("1.0.0")
+  description      String
+  riskLevel        ToolRiskLevel @default(READ_ONLY)
+  requiresApproval Boolean       @default(false)
+  timeoutMs        Int           @default(5000)
+  inputSchema      Json
+  outputSchema     Json
+  isEnabled        Boolean       @default(true)
+  isMcpCompatible  Boolean       @default(true)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissions      ToolPermission[]
+  toolCalls        ToolCall[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+model ToolPermission {
+  id               String   @id @default(cuid())
+  tenantId         String
+  toolId           String
+  roleId           String
+  canExecute       Boolean  @default(false)
+  canApprove       Boolean  @default(false)
+  maxCallsPerRun   Int      @default(5)
+  createdAt        DateTime @default(now())
+
+  tenant           Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tool             ToolDefinition @relation(fields: [tenantId, toolId], references: [tenantId, id], onDelete: Cascade)
+  role             Role           @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, toolId, roleId])
+}
+
+model ProviderConfiguration {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  name                String
+  providerType        String   // mock, ollama, openai_compatible
+  baseUrl             String?
+  defaultModel        String
+  secretId            String?
+  isEnabled           Boolean  @default(true)
+  killSwitchActive    Boolean  @default(false)
+  timeoutMs           Int      @default(15000)
+  maxRetries          Int      @default(2)
+  inputCostMicrocentsPer1k  Int @default(100)
+  outputCostMicrocentsPer1k Int @default(300)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant              Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  secret              EncryptedSecret? @relation(fields: [tenantId, secretId], references: [tenantId, id])
+  agentVersions       AgentVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+}
+
+model EncryptedSecret {
+  id              String    @id @default(cuid())
+  tenantId        String
+  name            String
+  purpose         String    // provider_api_key, tool_webhook_secret, sandbox_adapter_token
+  ciphertext      String
+  iv              String
+  authTag         String
+  keyVersion      String    @default("v1")
+  maskedPreview   String
+  revokedAt       DateTime?
+  rotatedAt       DateTime?
+  createdById     String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tenant          Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  providerConfigs ProviderConfiguration[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@index([tenantId, revokedAt])
+}
+
+model KnowledgeBase {
+  id           String      @id @default(cuid())
+  tenantId     String
+  slug         String
+  name         String
+  description  String?
+  accessScope  AccessScope @default(PUBLIC_IN_TENANT)
+  allowedRoles String[]    @default([])
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  documents    KnowledgeDocument[]
+  chunks       KnowledgeChunk[]
+  embeddings   Embedding[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, slug])
+}
+
+model KnowledgeDocument {
+  id              String         @id @default(cuid())
+  tenantId        String
+  knowledgeBaseId String
+  title           String
+  sourceFilename  String
+  mimeType        String
+  fileSizeBytes   Int
+  contentHash     String
+  status          DocumentStatus @default(PENDING)
+  accessScope     AccessScope    @default(PUBLIC_IN_TENANT)
+  allowedRoles    String[]       @default([])
+  revokedAt       DateTime?
+  deletedAt       DateTime?
+  uploadedById    String
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  knowledgeBase   KnowledgeBase     @relation(fields: [tenantId, knowledgeBaseId], references: [tenantId, id], onDelete: Cascade)
+  versions        DocumentVersion[]
+  chunks          KnowledgeChunk[]
+  embeddings      Embedding[]
+  ingestionJobs   IngestionJob[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, knowledgeBaseId, contentHash])
+  @@index([tenantId, status, revokedAt, deletedAt])
+}
+
+model DocumentVersion {
+  id             String   @id @default(cuid())
+  tenantId       String
+  documentId     String
+  versionNumber  Int
+  contentHash    String
+  extractedChars Int      @default(0)
+  metadataJson   Json     @default("{}")
+  createdAt      DateTime @default(now())
+
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document       KnowledgeDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Cascade)
+  chunks         KnowledgeChunk[]
+
+  @@unique([tenantId, id])
+  @@unique([documentId, versionNumber])
+}
+
+model KnowledgeChunk {
+  id                String   @id @default(cuid())
+  tenantId          String
+  knowledgeBaseId   String
+  documentId        String
+  documentVersionId String
+  chunkIndex        Int
+  content           String
+  tokenCount        Int
+  contentHash       String
+  metadataJson      Json     @default("{}")
+  isRevoked         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  knowledgeBase     KnowledgeBase     @relation(fields: [tenantId, knowledgeBaseId], references: [tenantId, id], onDelete: Cascade)
+  document          KnowledgeDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Cascade)
+  documentVersion   DocumentVersion   @relation(fields: [tenantId, documentVersionId], references: [tenantId, id], onDelete: Cascade)
+  embedding         Embedding?
+
+  @@unique([tenantId, id])
+  @@unique([documentVersionId, chunkIndex])
+  @@index([tenantId, knowledgeBaseId, isRevoked])
+}
+
+model Embedding {
+  id               String                       @id @default(cuid())
+  tenantId         String
+  knowledgeBaseId  String
+  documentId       String
+  chunkId          String                       @unique
+  embeddingModel   String
+  embeddingVersion String                       @default("v1")
+  dimensions       Int                          @default(384)
+  vector           Unsupported("vector(384)")
+  createdAt        DateTime                     @default(now())
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  knowledgeBase    KnowledgeBase     @relation(fields: [tenantId, knowledgeBaseId], references: [tenantId, id], onDelete: Cascade)
+  document         KnowledgeDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Cascade)
+  chunk            KnowledgeChunk    @relation(fields: [tenantId, chunkId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, chunkId])
+  @@index([tenantId, knowledgeBaseId])
+}
+
+model IngestionJob {
+  id               String          @id @default(cuid())
+  tenantId         String
+  documentId       String
+  status           IngestionStatus @default(QUEUED)
+  attemptCount     Int             @default(0)
+  maxAttempts      Int             @default(3)
+  lastProcessedChunk Int           @default(0)
+  totalChunks      Int             @default(0)
+  errorMessage     String?
+  correlationId    String
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document         KnowledgeDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+}
+
+model Execution {
+  id                   String          @id @default(cuid())
+  tenantId             String
+  agentId              String?
+  agentVersionId       String?
+  workflowId           String?
+  workflowVersionId    String?
+  startedById          String
+  status               ExecutionStatus @default(QUEUED)
+  correlationId        String
+  idempotencyKey       String?
+  inputPayload         Json
+  outputPayload        Json?
+  workflowSnapshotJson Json?
+  currentNodeKey       String?
+  stepCount            Int             @default(0)
+  modelCallCount       Int             @default(0)
+  toolCallCount        Int             @default(0)
+  totalInputTokens     Int             @default(0)
+  totalOutputTokens    Int             @default(0)
+  totalCostMicrocents  Int             @default(0)
+  latencyMs            Int?
+  errorCode            String?
+  errorMessage         String?
+  cancelRequested      Boolean         @default(false)
+  workerLeaseId        String?
+  leaseExpiresAt       DateTime?
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  agent                Agent?                @relation(fields: [tenantId, agentId], references: [tenantId, id])
+  agentVersion         AgentVersion?         @relation(fields: [tenantId, agentVersionId], references: [tenantId, id])
+  workflow             Workflow?             @relation(fields: [tenantId, workflowId], references: [tenantId, id])
+  workflowVersion      WorkflowVersion?      @relation(fields: [tenantId, workflowVersionId], references: [tenantId, id])
+  startedBy            User                  @relation("ExecutionStarter", fields: [startedById], references: [id])
+  steps                ExecutionStep[]
+  checkpoints          ExecutionCheckpoint[]
+  toolCalls            ToolCall[]
+  approvalRequests     ApprovalRequest[]
+  usageEvents          UsageEvent[]
+  budgetReservations   BudgetReservation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status, createdAt])
+  @@index([correlationId])
+}
+
+model ExecutionStep {
+  id            String     @id @default(cuid())
+  tenantId      String
+  executionId   String
+  stepIndex     Int
+  nodeKey       String
+  nodeType      String
+  status        StepStatus @default(PENDING)
+  inputJson     Json?
+  outputJson    Json?
+  errorMessage  String?
+  durationMs    Int?
+  attempt       Int        @default(1)
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime   @default(now())
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution     Execution @relation(fields: [tenantId, executionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([executionId, stepIndex])
+  @@index([tenantId, executionId])
+}
+
+model ExecutionCheckpoint {
+  id            String   @id @default(cuid())
+  tenantId      String
+  executionId   String
+  stepIndex     Int
+  nodeKey       String
+  phase         String   // PRE_STEP, POST_STEP, APPROVAL_PAUSE, CRASH_RECOVERY
+  stateJson     Json
+  stateHash     String
+  createdAt     DateTime @default(now())
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution     Execution @relation(fields: [tenantId, executionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([executionId, stepIndex])
+}
+
+model ToolCall {
+  id            String   @id @default(cuid())
+  tenantId      String
+  executionId   String
+  toolId        String
+  toolName      String
+  stepIndex     Int
+  argsJson      Json
+  argsHash      String
+  outputJson    Json?
+  status        String   // PENDING, APPROVED, EXECUTED, REJECTED, FAILED
+  durationMs    Int?
+  errorMessage  String?
+  createdAt     DateTime @default(now())
+
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution     Execution      @relation(fields: [tenantId, executionId], references: [tenantId, id], onDelete: Cascade)
+  tool          ToolDefinition @relation(fields: [tenantId, toolId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, executionId])
+  @@index([tenantId, toolName])
+}
+
+model ApprovalRequest {
+  id                String         @id @default(cuid())
+  tenantId          String
+  executionId       String
+  workflowVersionId String?
+  requestedById     String
+  stepIndex         Int
+  nodeKey           String
+  toolName          String
+  proposedArgsJson  Json
+  argsHash          String
+  expectedEffect    String
+  status            ApprovalStatus @default(PENDING)
+  expiresAt         DateTime
+  consumedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution         Execution          @relation(fields: [tenantId, executionId], references: [tenantId, id], onDelete: Cascade)
+  requestedBy       User               @relation("ApprovalRequester", fields: [requestedById], references: [id])
+  decisions         ApprovalDecision[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, expiresAt])
+  @@index([executionId])
+}
+
+model ApprovalDecision {
+  id                String   @id @default(cuid())
+  tenantId          String
+  approvalRequestId String
+  approverId        String
+  decision          String   // APPROVED, REJECTED
+  reason            String?
+  decidedAt         DateTime @default(now())
+
+  tenant            Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  approvalRequest   ApprovalRequest @relation(fields: [tenantId, approvalRequestId], references: [tenantId, id], onDelete: Cascade)
+  approver          User            @relation("ApprovalApprover", fields: [approverId], references: [id])
+
+  @@unique([tenantId, id])
+  @@unique([approvalRequestId])
+}
+
+model UsageEvent {
+  id                String   @id @default(cuid())
+  tenantId          String
+  executionId       String?
+  providerName      String
+  modelName         String
+  providerMode      String   // mock, ollama, openai_compatible
+  inputTokens       Int
+  outputTokens      Int
+  costMicrocents    Int
+  latencyMs         Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution         Execution? @relation(fields: [tenantId, executionId], references: [tenantId, id])
+
+  @@index([tenantId, createdAt])
+  @@index([executionId])
+}
+
+model BudgetLimit {
+  id                   String       @id @default(cuid())
+  tenantId             String
+  period               BudgetPeriod
+  limitMicrocents      Int
+  spentMicrocents      Int          @default(0)
+  reservedMicrocents   Int          @default(0)
+  alertThresholdPct    Int          @default(80)
+  periodStart          DateTime
+  periodEnd            DateTime
+  updatedAt            DateTime     @updatedAt
+  createdAt            DateTime     @default(now())
+
+  tenant               Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  reservations         BudgetReservation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, period, periodStart])
+}
+
+model BudgetReservation {
+  id                  String            @id @default(cuid())
+  tenantId            String
+  budgetLimitId       String
+  executionId         String
+  reservedMicrocents  Int
+  actualMicrocents    Int?
+  status              ReservationStatus @default(RESERVED)
+  expiresAt           DateTime
+  reconciledAt        DateTime?
+  createdAt           DateTime          @default(now())
+
+  tenant              Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  budgetLimit         BudgetLimit @relation(fields: [tenantId, budgetLimitId], references: [tenantId, id], onDelete: Cascade)
+  execution           Execution   @relation(fields: [tenantId, executionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+}
+
+model SubscriptionPlan {
+  id                       String   @id @default(cuid())
+  slug                     String   @unique
+  name                     String
+  monthlyPriceInrSimulated Int      @default(0)
+  monthlyTokenQuota        Int
+  monthlyBudgetMicrocents  Int
+  maxAgents                Int
+  maxConcurrentRuns        Int
+  featuresJson             Json     @default("{}")
+  createdAt                DateTime @default(now())
+
+  tenants                  Tenant[]
+  invoices                 SimulatedInvoice[]
+}
+
+model SimulatedInvoice {
+  id               String        @id @default(cuid())
+  tenantId         String
+  planId           String
+  invoiceNumber    String        @unique
+  periodLabel      String
+  subtotalMicrocents Int
+  totalMicrocents  Int
+  status           InvoiceStatus @default(ISSUED)
+  lineItemsJson    Json
+  issuedAt         DateTime      @default(now())
+
+  tenant           Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan             SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@unique([tenantId, id])
+  @@index([tenantId, periodLabel])
+}
+
+model EvaluationDataset {
+  id          String   @id @default(cuid())
+  tenantId    String
+  slug        String
+  name        String
+  description String?
+  version     String   @default("1.0.0")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cases       EvaluationCase[]
+  runs        EvaluationRun[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, slug])
+}
+
+model EvaluationCase {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  datasetId          String
+  category           String   // groundedness, schema_validity, tool_selection, refusal, workflow, safety
+  promptInput        String
+  expectedKeywords   String[] @default([])
+  forbiddenKeywords  String[] @default([])
+  expectedTool       String?
+  shouldRefuse       Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dataset            EvaluationDataset @relation(fields: [tenantId, datasetId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+}
+
+model EvaluationRun {
+  id            String   @id @default(cuid())
+  tenantId      String
+  datasetId     String
+  agentId       String?
+  status        String   @default("COMPLETED")
+  totalCases    Int
+  passedCases   Int
+  failedCases   Int
+  scorePct      Float
+  resultsJson   Json
+  createdAt     DateTime @default(now())
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dataset       EvaluationDataset @relation(fields: [tenantId, datasetId], references: [tenantId, id], onDelete: Cascade)
+  agent         Agent?            @relation(fields: [tenantId, agentId], references: [tenantId, id])
+
+  @@unique([tenantId, id])
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  tenantId      String
+  actorUserId   String?
+  actorType     String   // user, api_key, system, worker
+  action        String
+  resourceType  String
+  resourceId    String?
+  correlationId String
+  ipAddress     String?
+  metadataJson  Json     @default("{}")
+  createdAt     DateTime @default(now())
+
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actorUser     User?  @relation(fields: [actorUserId], references: [id])
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, action])
+  @@index([correlationId])
+}
+
+model SecurityEvent {
+  id            String           @id @default(cuid())
+  tenantId      String?
+  userId        String?
+  eventType     String
+  severity      SecuritySeverity
+  correlationId String
+  sourceIp      String?
+  detailsJson   Json             @default("{}")
+  resolved      Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+
+  tenant        Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user          User?   @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, severity, createdAt])
+  @@index([eventType, createdAt])
+}
+
+model FeatureFlag {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  key         String
+  enabled     Boolean  @default(false)
+  description String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+
+  tenant      Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+}
+
+model OutboxEvent {
+  id            String       @id @default(cuid())
+  tenantId      String
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payloadJson   Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextRetryAt   DateTime     @default(now())
+  dispatchedAt  DateTime?
+  lastError     String?
+  createdAt     DateTime     @default(now())
+
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([tenantId, createdAt])
+}
+
+model JobExecution {
+  id            String    @id @default(cuid())
+  tenantId      String
+  queueName     String
+  jobId         String
+  jobName       String
+  status        JobStatus @default(QUEUED)
+  attempts      Int       @default(0)
+  maxAttempts   Int       @default(3)
+  payloadJson   Json
+  resultJson    Json?
+  errorMessage  String?
+  workerId      String?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant        Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([queueName, jobId])
+  @@index([tenantId, status])
+}
+
+model IdempotencyKey {
+  id           String   @id @default(cuid())
+  tenantId     String
+  key          String
+  method       String
+  path         String
+  requestHash  String
+  statusCode   Int
+  responseJson Json
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  tenant       Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key, method, path])
+  @@index([expiresAt])
+}
+
+model WebhookEvent {
+  id           String   @id @default(cuid())
+  tenantId     String
+  direction    String   // inbound, outbound
+  eventType    String
+  targetUrl    String?
+  payloadJson  Json
+  status       String   @default("DELIVERED_SANDBOX")
+  correlationId String
+  createdAt    DateTime @default(now())
+
+  tenant       Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model PlaygroundSession {
+  id              String   @id @default(cuid())
+  tenantId        String
+  userId          String
+  agentId         String
+  title           String
+  knowledgeBaseId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agent           Agent               @relation(fields: [tenantId, agentId], references: [tenantId, id], onDelete: Cascade)
+  messages        PlaygroundMessage[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, userId, updatedAt])
+}
+
+model PlaygroundMessage {
+  id              String   @id @default(cuid())
+  tenantId        String
+  sessionId       String
+  role            String   // user, assistant, system
+  content         String
+  providerMode    String?
+  modelName       String?
+  inputTokens     Int?
+  outputTokens    Int?
+  costMicrocents  Int?
+  latencyMs       Int?
+  citationsJson   Json?
+  toolCallsJson   Json?
+  executionId     String?
+  feedback        String?  // up, down
+  createdAt       DateTime @default(now())
+
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session         PlaygroundSession @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, sessionId, createdAt])
+}
+
+
