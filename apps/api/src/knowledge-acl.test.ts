@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import request from 'supertest';
@@ -60,5 +61,32 @@ it('filters document and library ACLs, revoked and deleted records, and foreign 
     }
   } finally {
     await prisma.knowledgeBase.deleteMany({ where: { id: { in: libraries } } });
+  }
+}, 30000);
+
+it.each(['pdf', 'docx'])('extracts and indexes a real %s multipart file', async extension => {
+  const tenant = await prisma.tenant.findFirstOrThrow({ where: { slug: 'apex-fintech' } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: 'demo@agentsphere.local' } });
+  const nonce = 'fixture' + randomUUID().replaceAll('-', '');
+  const library = await prisma.knowledgeBase.create({ data: { tenantId: tenant.id, slug: nonce, name: 'Upload fixture' } });
+  try {
+    const script = extension === 'pdf'
+      ? 'from reportlab.pdfgen.canvas import Canvas; c=Canvas(buffer); c.drawString(72,720,text); c.save()'
+      : 'from docx import Document; d=Document(); d.add_paragraph(text); d.save(buffer)';
+    const file = execFileSync(process.env.KNOWLEDGE_PYTHON ?? 'python', ['-c',
+      'import io, sys; buffer=io.BytesIO(); text=sys.argv[1]; ' + script + '; sys.stdout.buffer.write(buffer.getvalue())', nonce]);
+    const token = jwt.sign({ sub: user.id, tenantId: tenant.id, role: 'ORG_OWNER' },
+      process.env.JWT_ACCESS_SECRET ?? 'agentsphere-development-access-secret', { issuer: 'agentsphere' });
+    const path = `/api/v1/tenants/${tenant.id}/knowledge`;
+    const upload = await request(app).post(path + '/documents').auth(token, { type: 'bearer' })
+      .field('knowledgeBaseId', library.id).attach('file', file, 'fixture.' + extension);
+    expect(upload.status, JSON.stringify(upload.body)).toBe(201);
+    const found = await request(app).get(path + '/vector-search').auth(token, { type: 'bearer' })
+      .query({ q: nonce, knowledgeBaseId: library.id }).expect(200);
+    expect(found.body.results).toEqual([expect.objectContaining({
+      content: nonce, citation: expect.objectContaining({ documentId: upload.body.document.id }),
+    })]);
+  } finally {
+    await prisma.knowledgeBase.delete({ where: { id: library.id } });
   }
 }, 30000);

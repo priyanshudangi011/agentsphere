@@ -44,11 +44,11 @@ jobs:
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm run typecheck
-      - run: npm test
-      - run: npm run test:reliability --workspace=@agentsphere/api
-      - run: npm run build
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install -e 'services/knowledge-pipeline[test]'
+      - run: python -m pip install -e 'services/knowledge-pipeline[test]' -e services/ai-gateway reportlab
+      - run: npm test
+      - run: npm run test:reliability --workspace=@agentsphere/api
+      - run: npm run build
       - run: python -m pytest services/knowledge-pipeline -q
