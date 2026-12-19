@@ -32,4 +32,10 @@ describe('AgentSphere API boundary', () => {
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('INVALID_WORKFLOW');
   });
+
+  it('rejects unauthenticated sandbox tool execution', async () => {
+    const response = await request(app).post('/api/v1/tenants/tenant-a/tools/calculate_expression/execute').send({ executionId: 'exec-a', args: { expression: '1+1' } });
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+  });
 });

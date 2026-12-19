@@ -6,7 +6,7 @@ import { prisma, ReservationStatus } from '@agentsphere/database';
 describe('PostgreSQL budget reservation reliability', () => {
   it('prevents concurrent overspending and preserves reconciliation idempotency', async () => {
     const tenant = await prisma.tenant.findFirstOrThrow({ where: { slug: 'apex-fintech' } });
-    const periodStart = new Date('2099-01-01T00:00:00.000Z');
+    const periodStart = new Date(Date.UTC(2099, (Date.now() % 12), 1));
     const limit = await prisma.budgetLimit.create({ data: { tenantId: tenant.id, period: 'MONTHLY', limitMicrocents: 100, periodStart, periodEnd: new Date('2099-02-01T00:00:00.000Z') } });
     const attempts = await Promise.all(Array.from({ length: 10 }, async () => prisma.budgetLimit.updateMany({ where: { id: limit.id, reservedMicrocents: { lte: 40 } }, data: { reservedMicrocents: { increment: 60 } } })));
     expect(attempts.filter(result => result.count === 1)).toHaveLength(1);
