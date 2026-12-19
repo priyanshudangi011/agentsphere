@@ -59,3 +59,31 @@
 - Remaining mandatory work is substantial: full resource APIs, encrypted secrets, persistent RAG, PDF/DOCX ingestion, orchestration workers, budget reservation enforcement, complete dashboards, E2E/security suites, deployment, GitHub publication, screenshots, and PDF submission.
 - Added a responsive `/dashboard` route with role selector for all five roles, tenant sidebar, metric cards, execution activity, approval visibility, and a workflow canvas preview. Next.js production build now includes `/dashboard` and passes with only standard CSS autoprefixer warnings.
 - Published to `https://github.com/priyanshudangi011/agentsphere`. Commits `eb60739` (application) and `f4f30c2`/`8303844`/`b306d17` (CI workflow fixes) are on `main`. Hosted CI run `50494534024` correctly exposed a clean-checkout Prisma generation issue; the workflow now generates and builds the database package before dependent typechecks. Latest run `50494765897` is queued and has not been claimed as passing.
+
+## Exact handbook traceability — 2026-12-19
+
+The original AgentSphere handbook headings are preserved here; the earlier thematic tracker is not the assessment numbering source of truth.
+
+| # | Handbook assessment title | Evidence status |
+|---|---|---|
+| 01 | Frontend architecture | Partial — landing page and responsive role dashboard build; full role workflows and E2E remain |
+| 02 | Express REST API | Partial — health, auth, tenant agents/workflows/approvals/dashboard routes; full resource surface remains |
+| 03 | PostgreSQL and Prisma | Partial — schema, pgvector extension, migration and idempotent seed verified |
+| 04 | Authentication and authorization | Partial — JWT rotation, RBAC and cross-tenant denial verified; scoped API-key runtime auth and full resource matrix remain |
+| 05 | Advanced Python processing | Partial — deterministic TXT/Markdown/CSV CLI; PDF/DOCX and durable pipeline remain |
+| 06 | FastAPI analytics | Partial — model gateway scaffold exists; analytics service and genuine provider smoke test remain |
+| 07 | Real-time updates and background queues | Not Implemented — Redis is healthy, but BullMQ/outbox workers and recovery are absent |
+| 08 | Third-party integrations | Not Implemented — sandbox tool schemas are seeded, adapters and approval-bound execution remain |
+| 09 | Docker and environments | Partial — isolated Compose database/Redis verified; full multi-service stack remains |
+| 10 | Git collaboration | Partial — public repository, commits and PR template exist; review workflow evidence remains |
+| 11 | CI/CD | Partial — hosted CI passed at [run 50494765897](https://github.com/priyanshudangi011/agentsphere/actions/runs/50494765897); deployment workflow remains |
+| 12 | Testing strategy | Partial — 8 API tests pass in Vitest 5; Python, PostgreSQL, Redis, Playwright and security suites remain |
+| 13 | API documentation | Partial — OpenAPI endpoint exists but is not complete; Postman collection remains |
+| 14 | Production deployment | Blocked — no verified free public hosting allocation or live HTTPS URLs |
+| 15 | Architecture and incident response | Partial — progress evidence exists; backup/restore and incident RCA execution remain |
+
+## Dependency security checkpoint — 2026-12-19
+
+- Upgraded direct Vitest dependencies to 5.1.2, Zod to 4.6.7, and Next.js to 16.5.3. Full build passes and 8 API tests pass.
+- `npm audit` decreased from 10 findings (2 critical, 6 high, 2 moderate) to 4 high findings (0 critical, 0 moderate). The remaining findings are Prisma 6.19.3's transitive `@prisma/config` / `deepmerge-ts` / `effect` chain. npm's available remediation requires a Prisma major path that is not safe to apply without a migration/API compatibility review, so this remains an explicit blocker rather than a fabricated clean audit.
+- Added encrypted AES-256-GCM secret creation/listing and masked metadata, plus scoped API-key create/list/revoke routes. Plaintext secrets are never returned after creation; API keys are returned only once and stored as SHA-256 hashes.
