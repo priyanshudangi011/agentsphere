@@ -51,4 +51,11 @@ jobs:
       - run: npm test
       - run: npm run test:reliability --workspace=@agentsphere/api
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --workers=2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: role-browser-evidence
+          path: test-results/
       - run: python -m pytest services/knowledge-pipeline -q

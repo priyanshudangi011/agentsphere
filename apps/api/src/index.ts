@@ -1,6 +1,7 @@
 // @ts-nocheck
 import dotenv from 'dotenv';
-dotenv.config({ path: new URL('../../../.env', import.meta.url) });
+import { fileURLToPath } from 'node:url';
+dotenv.config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)) });
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { parseKnowledgeUpload } from './knowledge-upload.js';
 import cors from 'cors';
@@ -27,7 +28,45 @@ const encryptSecret = (value: string, tenantId: string) => { const iv = randomBy
 const signAccess = (claims: Claims) => jwt.sign(claims, accessSecret, { expiresIn: '15m', issuer: 'agentsphere' });
 const signRefresh = (claims: Claims) => jwt.sign(claims, refreshSecret, { expiresIn: '7d', issuer: 'agentsphere' });
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ error: { code, message } });
-const auth = (req: ContextRequest, res: Response, next: NextFunction) => { const value = req.header('authorization'); if (!value?.startsWith('Bearer ')) return fail(res, 401, 'UNAUTHENTICATED', 'Bearer access token required'); try { req.auth = jwt.verify(value.slice(7), accessSecret, { issuer: 'agentsphere' }) as Claims; next(); } catch { return fail(res, 401, 'INVALID_TOKEN', 'Access token is invalid or expired'); } };
+const scopeByRoute = new Map<string, string>([
+  ['/agents', 'agents:read'],
+  ['/workflows', 'workflows:read'],
+  ['/workflows/:id', 'workflows:read'],
+  ['/executions', 'executions:read'],
+  ['/knowledge/search', 'knowledge:read'],
+  ['/knowledge/vector-search', 'knowledge:read'],
+  ['/knowledge/documents', 'knowledge:read'],
+].map(([path, scope]) => ['GET /api/v1/tenants/:tenantId' + path, scope]));
+
+const auth = async (req: ContextRequest, res: Response, next: NextFunction) => {
+  const value = req.header('authorization');
+  if (!value?.startsWith('Bearer ')) return fail(res, 401, 'UNAUTHENTICATED', 'Bearer access token required');
+  const credential = value.slice(7);
+  if (!credential.startsWith('as_')) {
+    try { req.auth = jwt.verify(credential, accessSecret, { issuer: 'agentsphere' }) as Claims; }
+    catch { return fail(res, 401, 'INVALID_TOKEN', 'Access token is invalid or expired'); }
+    return next();
+  }
+  if (!/^as_[a-f0-9]{48}$/.test(credential)) return fail(res, 401, 'INVALID_API_KEY', 'API key is invalid');
+  try {
+    const key = await prisma.scopedApiKey.findUnique({
+      where: { keyHash: tokenHash(credential) }, include: { createdBy: { select: { isActive: true } } },
+    });
+    if (!key || key.revokedAt || (key.expiresAt && key.expiresAt <= new Date()) || !key.createdBy.isActive) {
+      return fail(res, 401, 'INVALID_API_KEY', 'API key is invalid or expired');
+    }
+    const scope = scopeByRoute.get(req.method + ' ' + req.route.path);
+    if (!scope || !key.scopes.includes(scope)) return fail(res, 403, 'API_KEY_SCOPE_REQUIRED', 'API key is not authorized for this operation');
+    if (req.params.tenantId !== key.tenantId) return fail(res, 403, 'TENANT_BOUNDARY', 'Cross-tenant access is forbidden');
+    const membership = await prisma.membership.findUnique({
+      where: { tenantId_userId: { tenantId: key.tenantId, userId: key.createdById } }, include: { role: true },
+    });
+    if (membership?.status !== MembershipStatus.ACTIVE) return fail(res, 401, 'INVALID_API_KEY', 'API key is invalid');
+    await prisma.scopedApiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } });
+    req.auth = { sub: key.createdById, tenantId: key.tenantId, role: membership.role.slug, sessionId: key.id };
+    next();
+  } catch (error) { next(error); }
+};
 const roles = (...allowed: RoleSlug[]) => (req: ContextRequest, res: Response, next: NextFunction) => req.auth && allowed.includes(req.auth.role) ? next() : fail(res, 403, 'FORBIDDEN', 'Role is not permitted for this action');
 const tenantParam = (req: ContextRequest, res: Response, next: NextFunction) => req.params.tenantId === req.auth?.tenantId ? next() : fail(res, 403, 'TENANT_BOUNDARY', 'Cross-tenant access is forbidden');
 const normalizeSnapshot = (value: unknown) => { const graph = value as { nodes?: Array<Record<string, unknown>>; edges?: Array<Record<string, unknown>> }; if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) throw new Error('INVALID_SNAPSHOT'); const seen = new Set<string>(); const nodes = graph.nodes.map(node => { const id = node.id; const key = node.key; if (id !== undefined && key !== undefined && String(id) !== String(key)) throw new Error('AMBIGUOUS_NODE_IDENTIFIER'); const canonical = String(id ?? key ?? ''); if (!canonical || seen.has(canonical)) throw new Error('AMBIGUOUS_NODE_IDENTIFIER'); seen.add(canonical); return { ...node, id: canonical }; }); return { nodes, edges: graph.edges.map(edge => ({ ...edge, source: String(edge.source ?? ''), target: String(edge.target ?? '') })) }; };
@@ -158,4 +197,4 @@ app.post(playgroundPath + '/:id/messages', auth, tenantParam, async (req: Contex
 });
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => { if (err instanceof z.ZodError) return fail(res, 400, 'VALIDATION_ERROR', err.message); console.error(err); return fail(res, 500, 'INTERNAL_ERROR', 'Request failed'); });
 export { app };
-if (process.env.NODE_ENV !== 'test') app.listen(port, '127.0.0.1', () => console.log(`AgentSphere API listening on ${port}`));
+if (process.env.NODE_ENV !== 'test') app.listen(port, process.env.API_HOST ?? '127.0.0.1', () => console.log(`AgentSphere API listening on ${port}`));

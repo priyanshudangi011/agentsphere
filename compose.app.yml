@@ -1,0 +1,42 @@
+services:
+  api:
+    image: agentsphere-app:local
+    build: .
+    environment:
+      API_HOST: 0.0.0.0
+      DATABASE_URL: ${AGENTSPHERE_COMPOSE_DATABASE_URL:-postgresql://agentsphere:agentsphere_local_dev_pw@postgres:5432/agentsphere?schema=public}
+      REDIS_URL: redis://redis:6379
+      MODEL_GATEWAY_URL: http://gateway:8000
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["npm run db:migrate && exec npm run start --workspace=@agentsphere/api"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      gateway: { condition: service_started }
+    ports: ["127.0.0.1:4000:4000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+    networks: [agentsphere]
+  web:
+    image: agentsphere-app:local
+    command: ["npm", "exec", "--workspace=@agentsphere/web", "--", "next", "start", "-H", "0.0.0.0"]
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [agentsphere]
+  gateway:
+    image: agentsphere-app:local
+    command: ["python", "-m", "uvicorn", "main:app", "--app-dir", "services/ai-gateway", "--host", "0.0.0.0"]
+    networks: [agentsphere]
+  worker:
+    image: agentsphere-app:local
+    environment:
+      DATABASE_URL: ${AGENTSPHERE_COMPOSE_DATABASE_URL:-postgresql://agentsphere:agentsphere_local_dev_pw@postgres:5432/agentsphere?schema=public}
+      REDIS_URL: redis://redis:6379
+    command: ["npm", "run", "start:worker", "--workspace=@agentsphere/api"]
+    depends_on:
+      redis: { condition: service_healthy }
+      api: { condition: service_healthy }
+    networks: [agentsphere]
