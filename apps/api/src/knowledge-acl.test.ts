@@ -36,7 +36,11 @@ it('filters document and library ACLs, revoked and deleted records, and foreign 
       expect(response.status, JSON.stringify(response.body)).toBe(201);
       return response.body.document.id;
     };
-    const visible = await upload(tenantId, publicLibrary, 'visible');
+    const multipart = await request(app).post(path(tenantId) + '/documents').set(headers(tenantId))
+      .field('knowledgeBaseId', publicLibrary)
+      .attach('file', Buffer.from(nonce + ' visible'), 'visible.txt');
+    expect(multipart.status, JSON.stringify(multipart.body)).toBe(201);
+    const visible = multipart.body.document.id as string;
     const restrictedDoc = await upload(tenantId, publicLibrary, 'restricted document');
     const restrictedBase = await upload(tenantId, restrictedLibrary, 'restricted library');
     const revoked = await upload(tenantId, publicLibrary, 'revoked');
