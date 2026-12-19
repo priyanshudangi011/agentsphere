@@ -21,6 +21,7 @@ jobs:
       - run: npm run build --workspace=@agentsphere/database
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:reliability --workspace=@agentsphere/api
       - run: npm run build
       - uses: actions/setup-python@v5
         with:
