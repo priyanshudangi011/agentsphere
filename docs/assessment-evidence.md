@@ -4,7 +4,9 @@ Next.js calls the Express API for tenant-scoped operations. PostgreSQL stores wo
 
 Twelve API tests passed across six files. An encrypted PostgreSQL restore matched source counts for tenants, documents, embeddings and executions.
 
-Public HTTPS deployment and genuine inference evidence are pending.
+The public demo is temporary and read-only. Permanent hosting and genuine inference remain pending.
+
+[Temporary demo](https://curious-inches-replace-wanna.trycloudflare.com) · [API readiness](https://curious-inches-replace-wanna.trycloudflare.com/readyz)
 
 | Assessment | Status | Evidence |
 |---|---|---|
@@ -21,7 +23,7 @@ Public HTTPS deployment and genuine inference evidence are pending.
 | 11 AI CI/CD and evaluations | PARTIAL | Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending. |
 | 12 AI safety and reliability testing | PARTIAL | PostgreSQL ACL, concurrent reservations and Redis stalled-job recovery pass. Outbox and approval replay drills remain open. |
 | 13 AI API documentation | PARTIAL | OpenAPI endpoint exists. Full route and request coverage is pending. |
-| 14 AI SaaS deployment | BLOCKED | A public HTTPS deployment and free hosting allocation have not been verified. |
+| 14 AI SaaS deployment | PARTIAL | A temporary HTTPS demo verified synthetic sign-in, readiness, dashboard and knowledge retrieval. Permanent free hosting remains pending. |
 | 15 AI incident simulation | PARTIAL | Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending. |
 
 ## Hosted browser evidence
@@ -33,3 +35,4 @@ Captured during CI run 50505140934.
 - [Organization overview](screenshots/roles-Organization-overview/dashboard.png)
 - [Platform administration](screenshots/roles-Platform-administration/dashboard.png)
 - [Workflow operations](screenshots/roles-Workflow-operations/dashboard.png)
+- [Public HTTPS demo dashboard](screenshots/public-demo/dashboard.png)

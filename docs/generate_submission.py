@@ -20,7 +20,7 @@ ASSESSMENTS = [
     ("AI CI/CD and evaluations", "PARTIAL", "Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending."),
     ("AI safety and reliability testing", "PARTIAL", "PostgreSQL ACL, concurrent reservations and Redis stalled-job recovery pass. Outbox and approval replay drills remain open."),
     ("AI API documentation", "PARTIAL", "OpenAPI endpoint exists. Full route and request coverage is pending."),
-    ("AI SaaS deployment", "BLOCKED", "A public HTTPS deployment and free hosting allocation have not been verified."),
+    ("AI SaaS deployment", "PARTIAL", "A temporary HTTPS demo verified synthetic sign-in, readiness, dashboard and knowledge retrieval. Permanent free hosting remains pending."),
     ("AI incident simulation", "PARTIAL", "Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending."),
 ]
 
@@ -36,15 +36,18 @@ def main():
     )
     proof = ("Twelve API tests passed across six files. An encrypted PostgreSQL restore matched "
              "source counts for tenants, documents, embeddings and executions.")
-    notes = "Public HTTPS deployment and genuine inference evidence are pending."
+    demo = "https://curious-inches-replace-wanna.trycloudflare.com"
+    notes = "The public demo is temporary and read-only. Permanent hosting and genuine inference remain pending."
     story = [Paragraph("AgentSphere", styles["Title"]),
              Paragraph("Submission evidence | Priyanshu Dangi", styles["Heading2"]),
              Paragraph(intro, styles["BodyText"]),
              Paragraph(proof, styles["BodyText"]),
              Paragraph(notes, styles["BodyText"]),
+             Paragraph(f'<link href="{demo}" color="#244bcc">Temporary HTTPS demo</link> | <link href="{demo}/readyz" color="#244bcc">API readiness</link>', styles["BodyText"]),
              Paragraph(f'<link href="{repository}" color="#244bcc">GitHub repository</link>', styles["BodyText"]),
              Spacer(1, 12)]
     markdown = ["# AgentSphere assessment evidence", "", intro, "", proof, "", notes, "",
+                f"[Temporary demo]({demo}) · [API readiness]({demo}/readyz)", "",
                 "| Assessment | Status | Evidence |", "|---|---|---|"]
     for number, (title, status, evidence) in enumerate(ASSESSMENTS, 1):
         heading = f"{number:02} {title}"
@@ -60,6 +63,11 @@ def main():
         markdown.append(f"- [{title}]({screenshot.relative_to(HERE).as_posix()})")
         picture = Image(str(screenshot), width=450, height=290, kind="proportional")
         story.append(KeepTogether([Paragraph(title, styles["Heading3"]), picture, Spacer(1, 8)]))
+    public_demo = HERE / "screenshots/public-demo/dashboard.png"
+    if public_demo.is_file():
+        story.append(KeepTogether([Paragraph("Public HTTPS demo dashboard", styles["Heading3"]),
+                                  Image(str(public_demo), width=450, height=290, kind="proportional")]))
+        markdown.append("- [Public HTTPS demo dashboard](screenshots/public-demo/dashboard.png)")
     (HERE / "assessment-evidence.md").write_text("\n".join(markdown) + "\n", encoding="utf-8")
     SimpleDocTemplate(str(HERE / "AgentSphere_Submission_Priyanshu_Dangi.pdf"),
                       title="AgentSphere submission evidence", author="Priyanshu Dangi").build(story)
