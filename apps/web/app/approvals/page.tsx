@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, session } from '../lib/api';
 import '../knowledge/knowledge.css';
 
-type Approval = { id: string; status: string; toolName: string; expectedEffect: string; expiresAt: string; proposedArgsJson?: { title?: string } };
+type Approval = { id: string; status: string; toolName: string; expectedEffect: string; expiresAt: string; proposedArgsJson?: { title?: string }; evaluatorCanModify?: boolean };
 function endpoint() {
   const current = session();
   if (!current?.token || !current.tenantId) throw new Error('Sign in to open approvals.');
@@ -52,8 +52,8 @@ export default function Approvals() {
     {items.map(item => <article className="knowledge-item knowledge-document" key={item.id}>
       <ShieldCheck size={20}/><div><b>{item.proposedArgsJson?.title ?? item.toolName}</b><small>{item.toolName}</small><small>{item.expectedEffect}</small><small>Expires {new Date(item.expiresAt).toLocaleString()}</small></div>
       <span className="knowledge-badge">{item.status}</span>
-      {editable && item.status === 'PENDING' && new Date(item.expiresAt) > new Date() && <div className="knowledge-actions"><button disabled={busy} onClick={() => decide(item.id, 'APPROVED')}>Approve</button><button disabled={busy} onClick={() => decide(item.id, 'REJECTED')}>Reject</button></div>}
-      {editable && item.status === 'APPROVED' && <button disabled={busy} onClick={() => decide(item.id, 'resume')}>Resume</button>}
+      {editable && item.evaluatorCanModify !== false && item.status === 'PENDING' && new Date(item.expiresAt) > new Date() && <div className="knowledge-actions"><button disabled={busy} onClick={() => decide(item.id, 'APPROVED')}>Approve</button><button disabled={busy} onClick={() => decide(item.id, 'REJECTED')}>Reject</button></div>}
+      {editable && item.evaluatorCanModify !== false && item.status === 'APPROVED' && <button disabled={busy} onClick={() => decide(item.id, 'resume')}>Resume</button>}
     </article>)}
   </main>;
 }

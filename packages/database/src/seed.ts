@@ -269,6 +269,8 @@ const TOOL_SPECS: Array<{
 ];
 
 async function main() {
+  const evaluatorPassword = process.env.AGENTSPHERE_EVALUATOR_PASSWORD;
+  if (evaluatorPassword && new URL(process.env.DATABASE_URL ?? 'postgres://localhost/').pathname !== '/agentsphere_evaluator') throw new Error('Evaluator credentials require the dedicated evaluator database');
   console.log('Seeding AgentSphere isolated synthetic dataset...');
 
   // 1. Subscription Plans (all ₹0 simulated plans)
@@ -366,8 +368,8 @@ async function main() {
   }
 
   // 5. 20 Synthetic Users (including Platform Admin & Limited Evaluator Demo Account)
-  const devPasswordHash = await bcrypt.hash('AgentSphere#2026', 10);
-  const demoPasswordHash = await bcrypt.hash('Evaluator#2026', 10);
+  const devPasswordHash = await bcrypt.hash(evaluatorPassword ?? 'AgentSphere#2026', 10);
+  const demoPasswordHash = await bcrypt.hash(evaluatorPassword ?? 'Evaluator#2026', 10);
 
   const userSpecs: Array<{
     email: string;

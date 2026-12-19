@@ -5,7 +5,7 @@ import { api, session } from '../lib/api';
 import '../knowledge/knowledge.css';
 
 type Key = { id: string; name: string; keyPrefix: string; scopes: string[]; expiresAt: string | null; revokedAt: string | null };
-type Identity = { role: string; user: { name: string } };
+type Identity = { role: string; user: { name: string }; evaluator?: boolean };
 const scopes = ['agents:read', 'workflows:read', 'executions:read', 'knowledge:read'];
 function endpoint() {
   const credentials = session();
@@ -18,8 +18,8 @@ export default function Settings() {
   const [issued, setIssued] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const canManage = identity?.role === 'ORG_OWNER';
-  const canRead = canManage || identity?.role === 'AUDITOR';
+  const canManage = identity?.role === 'ORG_OWNER' && !identity.evaluator;
+  const canRead = identity?.role === 'ORG_OWNER' || identity?.role === 'AUDITOR';
   const fail = (value: unknown) => setError(value instanceof Error ? value.message : 'API key request failed.');
   async function load() {
     const response = await api<{data: Key[]}>(endpoint());
@@ -64,6 +64,7 @@ export default function Settings() {
     {error && <p role="alert" className="knowledge-error">{error}</p>}
     {busy && <p role="status">Working…</p>}
     <h2>Scoped API keys</h2>
+    {canRead && identity?.evaluator && <p>Key issuance and revocation are disabled in the public evaluator workspace.</p>}
     {!canRead && identity && <p>Your role does not have access to API keys.</p>}
     {canManage && <form onSubmit={create} className="knowledge-upload resource-form">
       <label>Key name<input name="name" minLength={2} required/></label>

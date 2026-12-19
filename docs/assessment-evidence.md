@@ -2,15 +2,15 @@
 
 Next.js calls the Express API for tenant-scoped operations. PostgreSQL stores workflow snapshots, chat messages and pgvector embeddings. Redis supports BullMQ. The Python pipeline extracts documents, and FastAPI serves model requests.
 
-Twelve API tests passed across six files. An encrypted PostgreSQL restore matched source counts for tenants, documents, embeddings and executions.
+Twelve API tests and ten standard Playwright tests passed locally. Public Chromium verified five roles and bounded owner actions: creating an agent, publishing and running a workflow, approving a sandbox ticket, uploading and searching synthetic text, and receiving a cited mock reply. Key issuance and foreign tenant access were denied.
 
-The public demo is temporary and read-only. Local Chromium covered authenticated owner operations against PostgreSQL, Redis and the mock gateway. Permanent hosting, general outbox recovery and genuine inference remain pending.
+The temporary public evaluator exercises bounded sandbox actions using independent database credentials, real backend RBAC and the labelled mock gateway. Permanent hosting, general outbox recovery and genuine inference remain pending.
 
 [Temporary demo](https://cheers-playing-breaking-functional.trycloudflare.com) · [API readiness](https://cheers-playing-breaking-functional.trycloudflare.com/readyz)
 
 | Assessment | Status | Evidence |
 |---|---|---|
-| 01 AI SaaS frontend | PARTIAL | Chromium verified every normal route and five roles. Owner journeys exercised agent editing, workflow publishing and execution, citations, knowledge upload, monthly budgets and scoped keys. |
+| 01 AI SaaS frontend | PARTIAL | Five real evaluator roles passed 44 navigation checks in public Chromium. The dashboard shows recorded activity, usage, agent roster and approvals. Catalogs expose authorized workflows, membership, integrations and audit events. |
 | 02 AI platform backend | PARTIAL | Authenticated tenant APIs and persisted executions are implemented. Complete workflow and background recovery evidence is pending. |
 | 03 AI data architecture | PARTIAL | Versioned Prisma migration and PostgreSQL pgvector retrieval. Isolated database and Redis reported healthy. |
 | 04 AI platform security | PARTIAL | Verified tenant and document ACLs plus API-key scope, tenant, expiry and revocation checks. |
@@ -23,7 +23,7 @@ The public demo is temporary and read-only. Local Chromium covered authenticated
 | 11 AI CI/CD and evaluations | PARTIAL | Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending. |
 | 12 AI safety and reliability testing | PARTIAL | PostgreSQL ACL, concurrent reservations, Redis stalled-job recovery and sandbox approval replay checks pass. Full outbox and crash recovery drills remain open. |
 | 13 AI API documentation | PARTIAL | OpenAPI enumerates core tenant operations with path parameters and bearer authorization metadata. Full payload schemas and examples are pending. |
-| 14 AI SaaS deployment | PARTIAL | The read-only HTTPS demo uses the isolated local stack. Existing projects occupy the confirmed Render workspace's free PostgreSQL and Redis slots. An independent cloud Redis allocation is pending. |
+| 14 AI SaaS deployment | PARTIAL | The temporary HTTPS evaluator uses a dedicated synthetic PostgreSQL database and bounded sandbox actions. Existing projects occupy the confirmed Render workspace's free database and Redis slots. |
 | 15 AI incident simulation | PARTIAL | Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending. |
 
 ## Hosted browser evidence
@@ -50,3 +50,16 @@ Captured during CI run 50505140934.
 - [Landing](screenshots/current/landing.png)
 - [Public dashboard](screenshots/current/public-dashboard.png)
 - [Usage](screenshots/current/usage.png)
+
+## Public evaluator screenshots
+
+- [Approval](screenshots/evaluator/approval.png)
+- [Mobile role picker](screenshots/evaluator/mobile-role-picker.png)
+- [Playground](screenshots/evaluator/playground.png)
+- [Organization owner](screenshots/evaluator/role-0.png)
+- [AI builder](screenshots/evaluator/role-1.png)
+- [Workflow operator](screenshots/evaluator/role-2.png)
+- [Auditor](screenshots/evaluator/role-3.png)
+- [Platform administrator](screenshots/evaluator/role-4.png)
+- [Role selection](screenshots/evaluator/role-selection.png)
+- [Workflow](screenshots/evaluator/workflow.png)

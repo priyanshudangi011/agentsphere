@@ -7,7 +7,7 @@ from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, Simple
 
 HERE = Path(__file__).resolve().parent
 ASSESSMENTS = [
-    ("AI SaaS frontend", "PARTIAL", "Chromium verified every normal route and five roles. Owner journeys exercised agent editing, workflow publishing and execution, citations, knowledge upload, monthly budgets and scoped keys."),
+    ("AI SaaS frontend", "PARTIAL", "Five real evaluator roles passed 44 navigation checks in public Chromium. The dashboard shows recorded activity, usage, agent roster and approvals. Catalogs expose authorized workflows, membership, integrations and audit events."),
     ("AI platform backend", "PARTIAL", "Authenticated tenant APIs and persisted executions are implemented. Complete workflow and background recovery evidence is pending."),
     ("AI data architecture", "PARTIAL", "Versioned Prisma migration and PostgreSQL pgvector retrieval. Isolated database and Redis reported healthy."),
     ("AI platform security", "PARTIAL", "Verified tenant and document ACLs plus API-key scope, tenant, expiry and revocation checks."),
@@ -20,7 +20,7 @@ ASSESSMENTS = [
     ("AI CI/CD and evaluations", "PARTIAL", "Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending."),
     ("AI safety and reliability testing", "PARTIAL", "PostgreSQL ACL, concurrent reservations, Redis stalled-job recovery and sandbox approval replay checks pass. Full outbox and crash recovery drills remain open."),
     ("AI API documentation", "PARTIAL", "OpenAPI enumerates core tenant operations with path parameters and bearer authorization metadata. Full payload schemas and examples are pending."),
-    ("AI SaaS deployment", "PARTIAL", "The read-only HTTPS demo uses the isolated local stack. Existing projects occupy the confirmed Render workspace's free PostgreSQL and Redis slots. An independent cloud Redis allocation is pending."),
+    ("AI SaaS deployment", "PARTIAL", "The temporary HTTPS evaluator uses a dedicated synthetic PostgreSQL database and bounded sandbox actions. Existing projects occupy the confirmed Render workspace's free database and Redis slots."),
     ("AI incident simulation", "PARTIAL", "Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending."),
 ]
 
@@ -34,11 +34,12 @@ def main():
         "snapshots, chat messages and pgvector embeddings. Redis supports BullMQ. The Python "
         "pipeline extracts documents, and FastAPI serves model requests."
     )
-    proof = ("Twelve API tests passed across six files. An encrypted PostgreSQL restore matched "
-             "source counts for tenants, documents, embeddings and executions.")
+    proof = ("Twelve API tests and ten standard Playwright tests passed locally. Public Chromium verified five roles "
+             "and bounded owner actions: creating an agent, publishing and running a workflow, approving a sandbox "
+             "ticket, uploading and searching synthetic text, and receiving a cited mock reply. Key issuance and foreign tenant access were denied.")
     demo = "https://cheers-playing-breaking-functional.trycloudflare.com"
-    notes = ("The public demo is temporary and read-only. Local Chromium covered authenticated owner "
-             "operations against PostgreSQL, Redis and the mock gateway. Permanent hosting, general "
+    notes = ("The temporary public evaluator exercises bounded sandbox actions using independent database "
+             "credentials, real backend RBAC and the labelled mock gateway. Permanent hosting, general "
              "outbox recovery and genuine inference remain pending.")
     story = [Paragraph("AgentSphere", styles["Title"]),
              Paragraph("Submission evidence | Priyanshu Dangi", styles["Heading2"]),
@@ -85,6 +86,17 @@ def main():
         markdown.extend(["", "## Current Chromium verification", ""])
     for screenshot in current:
         label = screenshot.stem.replace("-", " ").capitalize()
+        markdown.append(f"- [{label}]({screenshot.relative_to(HERE).as_posix()})")
+        story.append(KeepTogether([Paragraph(label, styles["Heading3"]),
+                                  Image(str(screenshot), width=450, height=300, kind="proportional")]))
+    evaluator = sorted((HERE / "screenshots/evaluator").glob("*.png"))
+    if evaluator:
+        story.extend([PageBreak(), Paragraph("Public evaluator workspace", styles["Title"])])
+        markdown.extend(["", "## Public evaluator screenshots", ""])
+    for screenshot in evaluator:
+        role_titles = {"role-0": "Organization owner", "role-1": "AI builder", "role-2": "Workflow operator",
+                       "role-3": "Auditor", "role-4": "Platform administrator"}
+        label = role_titles.get(screenshot.stem, screenshot.stem.replace("-", " ").capitalize())
         markdown.append(f"- [{label}]({screenshot.relative_to(HERE).as_posix()})")
         story.append(KeepTogether([Paragraph(label, styles["Heading3"]),
                                   Image(str(screenshot), width=450, height=300, kind="proportional")]))

@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, session } from '../lib/api';
 import '../knowledge/knowledge.css';
 
-type Agent = { id: string; name: string; slug: string; description: string; category: string; isActive: boolean };
+type Agent = { id: string; name: string; slug: string; description: string; category: string; isActive: boolean; evaluatorCanModify?: boolean };
 function endpoint() {
   const current = session();
   if (!current?.token || !current.tenantId) throw new Error('Sign in to access agents.');
@@ -21,9 +21,9 @@ export default function Agents() {
   useEffect(() => {
     async function initialize() {
       try {
-        const [listing, identity] = await Promise.all([api<{data: Agent[]}>(endpoint()), api<{role: string}>('/auth/me')]);
+        const [listing, identity] = await Promise.all([api<{data: Agent[]}>(endpoint()), api<{role: string;readOnly?:boolean}>('/auth/me')]);
         setAgents(listing.data);
-        setEditable(['ORG_OWNER', 'AI_BUILDER'].includes(identity.role));
+        setEditable(!identity.readOnly && ['ORG_OWNER', 'AI_BUILDER'].includes(identity.role));
       } catch (failure) { fail(failure); }
       finally { setBusy(false); }
     }
@@ -71,6 +71,6 @@ export default function Agents() {
       <label>Description<input name="description" defaultValue={agent.description} maxLength={2000}/></label>
       <label><input name="isActive" type="checkbox" defaultChecked={agent.isActive}/> Active</label>
       <div className="knowledge-actions"><button disabled={busy}>Save changes</button><button type="button" disabled={busy} onClick={() => setEditing(undefined)}>Cancel edit</button></div>
-    </form> : <article className="knowledge-item knowledge-document" key={agent.id}><Bot size={21}/><div><b>{agent.name}</b><small>{agent.description || agent.slug}</small></div><span className="knowledge-badge">{agent.isActive ? 'Active' : 'Inactive'}</span>{editable && <button onClick={() => setEditing(agent.id)}>Edit</button>}</article>)}
+    </form> : <article className="knowledge-item knowledge-document" key={agent.id}><Bot size={21}/><div><b>{agent.name}</b><small>{agent.description || agent.slug}</small></div><span className="knowledge-badge">{agent.isActive ? 'Active' : 'Inactive'}</span>{editable && agent.evaluatorCanModify !== false && <button onClick={() => setEditing(agent.id)}>Edit</button>}</article>)}
   </main>;
 }

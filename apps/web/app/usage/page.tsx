@@ -23,8 +23,8 @@ export default function UsagePage() {
   useEffect(() => { void (async () => {
     try {
       const [stats, current, identity] = await Promise.all([api<{usage: Usage}>(tenant() + '/dashboard'),
-        api<Budget>(tenant() + '/budget'), api<{role: string}>('/auth/me')]);
-      setUsage(stats.usage); setBudget(current); setOwner(identity.role === 'ORG_OWNER');
+        api<Budget>(tenant() + '/budget'), api<{role: string;evaluator?:boolean}>('/auth/me')]);
+      setUsage(stats.usage); setBudget(current); setOwner(identity.role === 'ORG_OWNER' && !identity.evaluator);
       setLimit(String(current.data?.limitMicrocents ?? current.defaultLimitMicrocents));
     } catch (failure) { fail(failure); }
     finally { setBusy(false); }

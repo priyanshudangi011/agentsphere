@@ -13,6 +13,7 @@ export default function Playground() {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [identity, setIdentity] = useState<{readOnly?:boolean;evaluator?:boolean}>();
   const tenant = () => {
     const current = session();
     if (!current?.tenantId || !current.token) throw new Error('Sign in to use the playground.');
@@ -22,11 +23,12 @@ export default function Playground() {
   useEffect(() => {
     async function load() {
       const root = tenant();
-      const [available, saved] = await Promise.all([
-        api<{data: Option[]}>(root + '/agents'), api<{data: Option[]}>(root + '/playground'),
+      const [available, saved, user] = await Promise.all([
+        api<{data: Option[]}>(root + '/agents'), api<{data: Option[]}>(root + '/playground'), api<{readOnly?:boolean;evaluator?:boolean}>('/auth/me'),
       ]);
       setAgents(available.data.filter(agent => agent.isActive !== false));
       setThreads(saved.data);
+      setIdentity(user);
     }
     load().catch(handleError);
   }, []);
@@ -68,9 +70,10 @@ export default function Playground() {
       <aside>
         <form onSubmit={create}>
           <label>Agent <select name="agentId" required>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
-          <button disabled={busy || !agents.length}>New conversation</button>
+          <button disabled={busy || !agents.length || !identity || identity.readOnly}>New conversation</button>
         </form>
         <h2>Saved conversations</h2>
+        {identity?.evaluator && <p>{identity.readOnly ? 'Preview mode. Return to the role picker to enable permitted sandbox actions.' : 'Chats in this session use the deterministic mock model.'}</p>}
         {threads.map(item => <button key={item.id} disabled={busy} aria-pressed={thread === item.id} onClick={() => open(item.id)}>{item.title}</button>)}
       </aside>
       <div className="chat">

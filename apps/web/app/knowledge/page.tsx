@@ -17,6 +17,7 @@ function root() {
 export default function Knowledge() {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [role, setRole] = useState('');
+  const [evaluator, setEvaluator] = useState(false);
   const [docs, setDocs] = useState<Document[]>([]);
   const [file, setFile] = useState<File>();
   const [query, setQuery] = useState('');
@@ -33,9 +34,10 @@ export default function Knowledge() {
   useEffect(() => {
     load().catch(failure => { setStatus(''); fail(failure); });
     if (!session()?.token) return;
-    api<{role: string}>('/auth/me').then(async identity => {
+    api<{role: string;readOnly?:boolean;evaluator?:boolean}>('/auth/me').then(async identity => {
       setRole(identity.role);
-      if (identity.role === 'ORG_OWNER' || identity.role === 'AI_BUILDER') {
+      setEvaluator(identity.evaluator === true);
+      if (!identity.readOnly && (identity.role === 'ORG_OWNER' || identity.role === 'AI_BUILDER')) {
         const response = await api<{data: Library[]}>(root() + '/libraries');
         setLibraries(response.data);
       }
@@ -88,8 +90,8 @@ export default function Knowledge() {
       <h2>Upload a document</h2>
       <label>Library <select name="knowledgeBaseId" required>{libraries.map(library => <option key={library.id} value={library.id}>{library.name}</option>)}</select></label>
       <label className="knowledge-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); setFile(event.dataTransfer.files[0]); }}>
-        <UploadCloud size={26}/><span>{file?.name ?? 'Drop a file or choose a document'}</span><small>PDF, DOCX, TXT, Markdown or CSV</small>
-        <input aria-label="Document" type="file" accept=".pdf,.docx,.txt,.md,.csv" onChange={event => setFile(event.target.files?.[0])} />
+        <UploadCloud size={26}/><span>{file?.name ?? 'Drop a file or choose a document'}</span><small>{evaluator ? 'Shared evaluator workspace · Synthetic TXT, up to 96 KB' : 'PDF, DOCX, TXT, Markdown or CSV'}</small>
+        <input aria-label="Document" type="file" accept={evaluator ? '.txt' : '.pdf,.docx,.txt,.md,.csv'} onChange={event => setFile(event.target.files?.[0])} />
       </label>
       <button disabled={busy || !file}>Upload and index</button>
     </form>}
@@ -102,7 +104,7 @@ export default function Knowledge() {
     <div className="knowledge-heading"><h2>Documents</h2><button disabled={busy} onClick={() => load().catch(fail)}>Refresh</button></div>
     {docs.map(document => <article className="knowledge-item knowledge-document" key={document.id}>
       <FileText size={20}/><div><b>{document.title}</b><small>{document.sourceFilename}</small></div><span className="knowledge-badge">{document.status}</span>
-      <div className="knowledge-actions">{(role === 'ORG_OWNER' || role === 'AI_BUILDER') && document.status !== 'REVOKED' && <button disabled={busy} onClick={() => changeDocument(document.id, 'revoke')}>Revoke</button>}{role === 'ORG_OWNER' && <button disabled={busy} onClick={() => { if (window.confirm('Delete this document from the library?')) void changeDocument(document.id, 'delete'); }}>Delete</button>}</div>
+      <div className="knowledge-actions">{!evaluator && (role === 'ORG_OWNER' || role === 'AI_BUILDER') && document.status !== 'REVOKED' && <button disabled={busy} onClick={() => changeDocument(document.id, 'revoke')}>Revoke</button>}{!evaluator && role === 'ORG_OWNER' && <button disabled={busy} onClick={() => { if (window.confirm('Delete this document from the library?')) void changeDocument(document.id, 'delete'); }}>Delete</button>}</div>
     </article>)}
   </main>;
 }

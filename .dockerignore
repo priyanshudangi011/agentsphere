@@ -4,5 +4,6 @@
 **/__pycache__
 .git
 .env
+.env.evaluator
 test-results
 playwright-report

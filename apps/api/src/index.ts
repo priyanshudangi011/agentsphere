@@ -29,6 +29,19 @@ const encryptSecret = (value: string, tenantId: string) => { const iv = randomBy
 const signAccess = (claims: Claims) => jwt.sign(claims, accessSecret, { expiresIn: '15m', issuer: 'agentsphere' });
 const signRefresh = (claims: Claims) => jwt.sign(claims, refreshSecret, { expiresIn: '7d', issuer: 'agentsphere' });
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ error: { code, message } });
+app.use((req: ContextRequest, res: Response, next: NextFunction) => {
+  if (['POST','PATCH','PUT','DELETE'].includes(req.method)) res.once('finish', () => {
+    const scope = req.auth;
+    const parts = typeof req.route?.path === 'string' ? req.route.path.split('/') : [];
+    if (!scope || res.statusCode >= 400 || parts[3] !== 'tenants') return;
+    const resourceType = parts[5];
+    if (!['agents','workflows','executions','approvals','knowledge','playground','budget','api-keys'].includes(resourceType)) return;
+    const action = [req.method.toLowerCase(), resourceType, ...parts.slice(6).filter(part => !part.startsWith(':'))].join('.');
+    void prisma.auditLog.create({ data: { tenantId: scope.tenantId, actorUserId: scope.sub,
+      actorType: 'user', action, resourceType } }).catch(() => undefined);
+  });
+  next();
+});
 const scopeByRoute = new Map<string, string>([
   ['/agents', 'agents:read'],
   ['/workflows', 'workflows:read'],
@@ -75,13 +88,32 @@ const sandboxTool = (name: string, args: Record<string, unknown>) => { if (name 
 app.use(async (req: ContextRequest, res, next) => { if (!req.path.endsWith('/run') || req.method !== 'POST') return next(); const match = req.path.match(/\/tenants\/([^/]+)\/executions\/([^/]+)\/run$/); if (!req.auth) { try { const bearer = req.header('authorization')?.replace(/^Bearer\s+/, ''); if (bearer) req.auth = jwt.verify(bearer, accessSecret, { issuer: 'agentsphere' }) as Claims; } catch { return fail(res, 401, 'INVALID_TOKEN', 'Access token is invalid or expired'); } } if (!match || !req.auth || match[1] !== req.auth.tenantId) return next(); try { const execution = await prisma.execution.findFirst({ where: { id: match[2], tenantId: req.auth.tenantId } }); if (execution?.workflowSnapshotJson) { const canonical = normalizeSnapshot(execution.workflowSnapshotJson); if (JSON.stringify(canonical) !== JSON.stringify(execution.workflowSnapshotJson)) await prisma.execution.update({ where: { id: execution.id }, data: { workflowSnapshotJson: canonical } }); } next(); } catch (error) { if (error instanceof Error && error.message === 'AMBIGUOUS_NODE_IDENTIFIER') return fail(res, 409, 'AMBIGUOUS_NODE_IDENTIFIER', 'Workflow snapshot contains conflicting or duplicate node identifiers'); return fail(res, 400, 'INVALID_SNAPSHOT', 'Workflow snapshot is invalid'); } });
 
 app.get('/healthz', (_req, res) => res.json({ status: 'ok', service: 'agentsphere-api' }));
-app.get('/readyz', async (_req, res) => { try { await prisma.$queryRaw`SELECT 1`; res.json({ status: 'ready', database: 'ok' }); } catch { fail(res, 503, 'NOT_READY', 'Database is unavailable'); } });
+const evaluatorMode = process.env.AGENTSPHERE_EVALUATOR_MODE === '1';
+if (evaluatorMode && (new URL(process.env.DATABASE_URL ?? 'postgres://localhost/').pathname !== '/agentsphere_evaluator'
+  || !process.env.JWT_ACCESS_SECRET || !process.env.JWT_REFRESH_SECRET || !['127.0.0.1','localhost','::1'].includes(process.env.API_HOST ?? '127.0.0.1'))) {
+  throw new Error('Evaluator API requires its dedicated database, independent JWT secrets and a loopback listener');
+}
+app.get('/readyz', async (_req, res) => {
+  try {
+    const [row] = await prisma.$queryRaw`SELECT current_database() AS name`;
+    if (evaluatorMode && row.name !== 'agentsphere_evaluator') return fail(res, 503, 'NOT_READY', 'Evaluator database is unavailable');
+    res.json({ status: 'ready', database: 'ok', ...(evaluatorMode ? { evaluator: true } : {}) });
+  } catch { fail(res, 503, 'NOT_READY', 'Database is unavailable'); }
+});
 app.get('/api/v1', (_req, res) => res.json({ name: 'AgentSphere API', version: 'v1', docs: '/api/v1/openapi.json' }));
 app.get('/api/v1/openapi.json', (_req, res) => res.json(openApiDocument()));
 const loginSchema = z.object({ email: z.string().email(), password: z.string().min(8), tenantId: z.string().optional() });
 app.post('/api/v1/auth/login', async (req, res, next) => { try { const input = loginSchema.parse(req.body); const user = await prisma.user.findUnique({ where: { email: input.email }, include: { memberships: { where: { status: MembershipStatus.ACTIVE }, include: { role: true, tenant: true } } } }); if (!user || !user.isActive || !(await bcrypt.compare(input.password, user.passwordHash))) return fail(res, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect'); const membership = user.memberships.find(m => !input.tenantId || m.tenantId === input.tenantId); if (!membership) return fail(res, 403, 'NO_MEMBERSHIP', 'User has no active membership in this tenant'); const session = await prisma.session.create({ data: { tenantId: membership.tenantId, userId: user.id, expiresAt: new Date(Date.now() + 7 * 86400000) } }); const claims: Claims = { sub: user.id, tenantId: membership.tenantId, role: membership.role.slug, sessionId: session.id }; const refresh = signRefresh(claims); await prisma.refreshToken.create({ data: { tenantId: membership.tenantId, userId: user.id, sessionId: session.id, familyId: session.id, tokenHash: tokenHash(refresh), expiresAt: new Date(Date.now() + 7 * 86400000) } }); await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }); res.json({ accessToken: signAccess(claims), refreshToken: refresh, user: { id: user.id, email: user.email, name: user.name }, tenant: { id: membership.tenantId, slug: membership.tenant.slug, name: membership.tenant.name }, role: membership.role.slug }); } catch (e) { next(e); } });
 app.post('/api/v1/auth/refresh', async (req, res) => { try { const token = z.string().min(20).parse(req.body?.refreshToken); const claims = jwt.verify(token, refreshSecret, { issuer: 'agentsphere' }) as Claims; const old = await prisma.refreshToken.findUnique({ where: { tokenHash: tokenHash(token) } }); if (!old || old.usedAt || old.revokedAt || old.expiresAt < new Date()) return fail(res, 401, 'REFRESH_REUSE', 'Refresh token is invalid or already used'); const nextToken = signRefresh(claims); await prisma.$transaction(async tx => { await tx.refreshToken.update({ where: { id: old.id }, data: { usedAt: new Date() } }); await tx.refreshToken.create({ data: { tenantId: claims.tenantId, userId: claims.sub, sessionId: claims.sessionId, familyId: old.familyId, tokenHash: tokenHash(nextToken), expiresAt: new Date(Date.now() + 7 * 86400000) } }); }); res.json({ accessToken: signAccess(claims), refreshToken: nextToken }); } catch { fail(res, 401, 'INVALID_REFRESH', 'Refresh token is invalid or expired'); } });
-app.get('/api/v1/auth/me', auth, async (req: ContextRequest, res, next) => { try { const user = await prisma.user.findUnique({ where: { id: req.auth!.sub }, select: { id: true, email: true, name: true, isPlatformAdmin: true } }); res.json({ user, tenantId: req.auth!.tenantId, role: req.auth!.role }); } catch (e) { next(e); } });
+app.get('/api/v1/auth/me', auth, async (req: ContextRequest, res, next) => {
+  try {
+    const [user, tenant] = await Promise.all([
+      prisma.user.findUnique({ where: { id: req.auth!.sub }, select: { id: true, email: true, name: true, isPlatformAdmin: true } }),
+      prisma.tenant.findUnique({ where: { id: req.auth!.tenantId }, select: { id: true, name: true, slug: true } }),
+    ]);
+    res.json({ user, tenant, tenantId: req.auth!.tenantId, role: req.auth!.role });
+  } catch (error) { next(error); }
+});
 app.get('/api/v1/tenants/:tenantId/secrets', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.PLATFORM_ADMIN), async (req: ContextRequest, res, next) => { try { const data = await prisma.encryptedSecret.findMany({ where: { tenantId: req.auth!.tenantId }, select: { id: true, name: true, purpose: true, maskedPreview: true, keyVersion: true, revokedAt: true, createdAt: true, rotatedAt: true } }); res.json({ data }); } catch (e) { next(e); } });
 app.post('/api/v1/tenants/:tenantId/secrets', auth, tenantParam, roles(RoleSlug.ORG_OWNER), async (req: ContextRequest, res, next) => { try { const body = z.object({ name: z.string().min(2), purpose: z.string().min(2), value: z.string().min(1).max(10000) }).parse(req.body); const encrypted = encryptSecret(body.value, req.auth!.tenantId); const secret = await prisma.encryptedSecret.create({ data: { tenantId: req.auth!.tenantId, name: body.name, purpose: body.purpose, ...encrypted, maskedPreview: `${body.value.slice(0, 3)}••••${body.value.slice(-2)}`, createdById: req.auth!.sub } }); res.status(201).json({ id: secret.id, name: secret.name, purpose: secret.purpose, maskedPreview: secret.maskedPreview, keyVersion: secret.keyVersion }); } catch (e) { next(e); } });
 app.post('/api/v1/tenants/:tenantId/api-keys', auth, tenantParam, roles(RoleSlug.ORG_OWNER), async (req: ContextRequest, res, next) => { try { const body = z.object({ name: z.string().min(2), scopes: z.array(z.string().min(1)).min(1), expiresAt: z.coerce.date().optional() }).parse(req.body); const raw = `as_${randomBytes(24).toString('hex')}`; const key = await prisma.scopedApiKey.create({ data: { tenantId: req.auth!.tenantId, createdById: req.auth!.sub, name: body.name, scopes: body.scopes, expiresAt: body.expiresAt, keyPrefix: raw.slice(0, 10), keyHash: tokenHash(raw) } }); res.status(201).json({ id: key.id, name: key.name, keyPrefix: key.keyPrefix, scopes: key.scopes, expiresAt: key.expiresAt, apiKey: raw }); } catch (e) { next(e); } });
@@ -239,7 +271,22 @@ app.put('/api/v1/tenants/:tenantId/budget', auth, tenantParam, roles(RoleSlug.OR
   } catch (error) { next(error); }
 });
 app.get('/api/v1/tenants/:tenantId/dashboard', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const tenantId = req.auth!.tenantId; const [agents, workflows, executions, approvals, usage] = await Promise.all([prisma.agent.count({ where: { tenantId } }), prisma.workflow.count({ where: { tenantId } }), prisma.execution.count({ where: { tenantId } }), prisma.approvalRequest.count({ where: { tenantId, status: ApprovalStatus.PENDING } }), prisma.usageEvent.aggregate({ where: { tenantId }, _sum: { costMicrocents: true, inputTokens: true, outputTokens: true } })]); res.json({ agents, workflows, executions, pendingApprovals: approvals, usage: usage._sum }); } catch (e) { next(e); } });
-app.get('/api/v1/tenants/:tenantId/executions', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const data = await prisma.execution.findMany({ where: { tenantId: req.auth!.tenantId }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, workflowId: true, workflowVersionId: true, status: true, stepCount: true, currentNodeKey: true, totalCostMicrocents: true, startedAt: true, completedAt: true, createdAt: true } }); res.json({ data }); } catch (e) { next(e); } });
+app.get('/api/v1/tenants/:tenantId/executions', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const data = await prisma.execution.findMany({ where: { tenantId: req.auth!.tenantId }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, workflowId: true, workflow: { select: { name: true } }, agent: { select: { name: true } }, workflowVersionId: true, status: true, stepCount: true, currentNodeKey: true, totalCostMicrocents: true, startedAt: true, completedAt: true, createdAt: true } }); res.json({ data }); } catch (e) { next(e); } });
+app.get('/api/v1/tenants/:tenantId/team', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.PLATFORM_ADMIN, RoleSlug.AUDITOR), async (req: ContextRequest, res, next) => {
+  try { res.json({ data: await prisma.membership.findMany({ where: { tenantId: req.auth!.tenantId },
+    select: { id: true, status: true, role: { select: { slug: true } }, user: { select: { name: true, email: true } } },
+    take: 100, orderBy: { createdAt: 'asc' } }) }); } catch (error) { next(error); }
+});
+app.get('/api/v1/tenants/:tenantId/integrations', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.PLATFORM_ADMIN, RoleSlug.AI_BUILDER), async (req: ContextRequest, res, next) => {
+  try { res.json({ data: await prisma.providerConfiguration.findMany({ where: { tenantId: req.auth!.tenantId },
+    select: { id: true, name: true, providerType: true, defaultModel: true, isEnabled: true, killSwitchActive: true },
+    take: 50, orderBy: { name: 'asc' } }) }); } catch (error) { next(error); }
+});
+app.get('/api/v1/tenants/:tenantId/audit', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.PLATFORM_ADMIN, RoleSlug.AUDITOR), async (req: ContextRequest, res, next) => {
+  try { res.json({ data: await prisma.auditLog.findMany({ where: { tenantId: req.auth!.tenantId },
+    select: { id: true, action: true, resourceType: true, actorType: true, createdAt: true },
+    take: 75, orderBy: { createdAt: 'desc' } }) }); } catch (error) { next(error); }
+});
 app.get('/api/v1/tenants/:tenantId/executions/:id', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const execution = await prisma.execution.findFirst({ where: { id: String(req.params.id), tenantId: req.auth!.tenantId }, include: { steps: { orderBy: { stepIndex: 'asc' } }, checkpoints: { orderBy: { createdAt: 'asc' } }, approvalRequests: { orderBy: { createdAt: 'desc' } } } }); if (!execution) return fail(res, 404, 'EXECUTION_NOT_FOUND', 'Execution not found'); res.json(execution); } catch (e) { next(e); } });
 app.get('/api/v1/tenants/:tenantId/knowledge/libraries', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.AI_BUILDER), async (req: ContextRequest, res, next) => {
   try {

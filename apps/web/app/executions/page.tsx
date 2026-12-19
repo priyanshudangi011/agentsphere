@@ -7,9 +7,10 @@ import './executions.css';
 
 type Run = { id: string; status: string; stepCount: number; currentNodeKey?: string; totalCostMicrocents?: number; createdAt: string };
 type Detail = Run & {
+  evaluatorCanModify?: boolean;
   checkpoints: {id:string; stepIndex:number; phase:string; nodeKey:string}[];
   steps: {id:string; stepIndex:number; nodeKey:string; status:string; outputJson?:{ticketId?:string}}[];
-  approvalRequests: {id:string; toolName:string; status:string; expiresAt:string}[];
+  approvalRequests: {id:string; toolName:string; status:string; expiresAt:string; evaluatorCanModify?:boolean}[];
 };
 function tenant() {
   const current = session();
@@ -21,6 +22,7 @@ export default function Executions() {
   const [selected, setSelected] = useState<Detail>();
   const [role, setRole] = useState('');
   const [readOnly, setReadOnly] = useState(false);
+  const [evaluator, setEvaluator] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const fail = (failure: unknown) => setError(failure instanceof Error ? failure.message : 'Execution request failed.');
@@ -31,9 +33,10 @@ export default function Executions() {
     try { await operation(); } catch (failure) { fail(failure); } finally { setBusy(false); }
   }
   useEffect(() => { void request(async () => {
-    const identity = await api<{role:string;readOnly?:boolean}>('/auth/me');
+    const identity = await api<{role:string;readOnly?:boolean;evaluator?:boolean}>('/auth/me');
     setRole(identity.role);
     setReadOnly(identity.readOnly === true);
+    setEvaluator(identity.evaluator === true);
     await load();
   }); }, []);
   const canApprove = !readOnly && ['ORG_OWNER','WORKFLOW_OPERATOR'].includes(role);
@@ -58,13 +61,13 @@ export default function Executions() {
       </button>)}</section>
       <section className="knowledge-item execution-detail">{selected ? <>
         <h2>{selected.status}</h2><p>Current node {selected.currentNodeKey ?? '—'} · {(selected.totalCostMicrocents ?? 0).toLocaleString()} microcents</p>
-        {canCancel && ['QUEUED','RUNNING'].includes(selected.status) && <button disabled={busy} onClick={() => request(() => update('/executions/' + selected.id + '/run'))}>Continue execution</button>}
-        {canCancel && ['QUEUED','RUNNING','AWAITING_APPROVAL'].includes(selected.status) && <button disabled={busy} onClick={() => request(() => update('/executions/' + selected.id + '/cancel'))}>Cancel execution</button>}
+        {canCancel && selected.evaluatorCanModify !== false && ['QUEUED','RUNNING'].includes(selected.status) && <button disabled={busy} onClick={() => request(() => update('/executions/' + selected.id + '/run'))}>Continue execution</button>}
+        {canCancel && !evaluator && ['QUEUED','RUNNING','AWAITING_APPROVAL'].includes(selected.status) && <button disabled={busy} onClick={() => request(() => update('/executions/' + selected.id + '/cancel'))}>Cancel execution</button>}
         <h3>Checkpoints</h3>{selected.checkpoints.length ? <ol>{selected.checkpoints.map(checkpoint => <li key={checkpoint.id}>#{checkpoint.stepIndex} {checkpoint.phase} · {checkpoint.nodeKey}</li>)}</ol> : <p>No checkpoints recorded.</p>}
         <h3>Approvals</h3>{selected.approvalRequests.length ? selected.approvalRequests.map(approval => <div className="execution-approval" key={approval.id}>
           <span>{approval.toolName} · {approval.status}</span>
-          {canApprove && approval.status === 'PENDING' && new Date(approval.expiresAt) > new Date() && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/decision', {decision:'APPROVED'}))}>Approve</button>}
-          {canApprove && approval.status === 'APPROVED' && selected.status === 'AWAITING_APPROVAL' && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/resume'))}>Resume</button>}
+          {canApprove && approval.evaluatorCanModify !== false && approval.status === 'PENDING' && new Date(approval.expiresAt) > new Date() && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/decision', {decision:'APPROVED'}))}>Approve</button>}
+          {canApprove && approval.evaluatorCanModify !== false && approval.status === 'APPROVED' && selected.status === 'AWAITING_APPROVAL' && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/resume'))}>Resume</button>}
         </div>) : <p>No approval requests.</p>}
         <h3>Steps</h3>{selected.steps.length ? <ol>{selected.steps.map(step => <li key={step.id}>#{step.stepIndex} {step.nodeKey} · {step.status}{step.outputJson?.ticketId && <small> · Ticket {step.outputJson.ticketId}</small>}</li>)}</ol> : <p>No steps recorded.</p>}
       </> : <p>Select an execution to inspect its status, checkpoints and approvals.</p>}</section>
