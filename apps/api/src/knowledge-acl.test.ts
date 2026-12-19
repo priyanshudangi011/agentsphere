@@ -1,0 +1,60 @@
+import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import dotenv from 'dotenv';
+import request from 'supertest';
+import { expect, it } from 'vitest';
+import { prisma } from '@agentsphere/database';
+dotenv.config({ path: new URL('../../../.env', import.meta.url) });
+const { app } = await import('./index.js');
+
+it('filters document and library ACLs, revoked and deleted records, and foreign tenants in both retrieval paths', async () => {
+  const tenants = await prisma.tenant.findMany({ take: 2 });
+  expect(tenants).toHaveLength(2);
+  const user = await prisma.user.findFirstOrThrow({ where: { email: 'demo@agentsphere.local' } });
+  const nonce = randomUUID();
+  const libraries: string[] = [];
+  const headers = (tenantId: string) => ({
+    Authorization: 'Bearer ' + jwt.sign({ sub: user.id, tenantId, role: 'ORG_OWNER', sessionId: nonce },
+      process.env.JWT_ACCESS_SECRET ?? 'agentsphere-development-access-secret', { issuer: 'agentsphere' }),
+  });
+  const path = (tenantId: string) => `/api/v1/tenants/${tenantId}/knowledge`;
+  try {
+    const createLibrary = async (tenantId: string, suffix: string) => {
+      const library = await prisma.knowledgeBase.create({ data: { tenantId, slug: nonce + suffix, name: 'ACL fixture' } });
+      libraries.push(library.id);
+      return library.id;
+    };
+    const tenantId = tenants[0].id;
+    const foreignId = tenants[1].id;
+    const publicLibrary = await createLibrary(tenantId, '-public');
+    const restrictedLibrary = await createLibrary(tenantId, '-restricted');
+    const foreignLibrary = await createLibrary(foreignId, '-foreign');
+    const upload = async (owner: string, knowledgeBaseId: string, title: string): Promise<string> => {
+      const response = await request(app).post(path(owner) + '/documents').set(headers(owner)).send({
+        knowledgeBaseId, title, sourceFilename: title + '.txt', mimeType: 'text/plain', content: nonce + ' ' + title,
+      });
+      expect(response.status, JSON.stringify(response.body)).toBe(201);
+      return response.body.document.id;
+    };
+    const visible = await upload(tenantId, publicLibrary, 'visible');
+    const restrictedDoc = await upload(tenantId, publicLibrary, 'restricted document');
+    const restrictedBase = await upload(tenantId, restrictedLibrary, 'restricted library');
+    const revoked = await upload(tenantId, publicLibrary, 'revoked');
+    const deleted = await upload(tenantId, publicLibrary, 'deleted');
+    const foreign = await upload(foreignId, foreignLibrary, 'foreign');
+    const acl = { accessScope: 'ROLE_RESTRICTED' as const, allowedRoles: ['AUDITOR'] };
+    await prisma.knowledgeDocument.update({ where: { id: restrictedDoc }, data: acl });
+    await prisma.knowledgeBase.update({ where: { id: restrictedLibrary }, data: acl });
+    await request(app).post(path(tenantId) + '/documents/' + revoked + '/revoke').set(headers(tenantId)).expect(200);
+    await request(app).delete(path(tenantId) + '/documents/' + deleted).set(headers(tenantId)).expect(204);
+    for (const endpoint of ['search', 'vector-search']) {
+      const result = await request(app).get(path(tenantId) + '/' + endpoint).set(headers(tenantId)).query({ q: nonce }).expect(200);
+      const ids = result.body.results.map((row: { citation: { documentId: string } }) => row.citation.documentId);
+      expect(ids).toContain(visible);
+      for (const id of [restrictedDoc, restrictedBase, revoked, deleted, foreign]) expect(ids).not.toContain(id);
+      await request(app).get(path(foreignId) + '/' + endpoint).set(headers(tenantId)).query({ q: nonce }).expect(403);
+    }
+  } finally {
+    await prisma.knowledgeBase.deleteMany({ where: { id: { in: libraries } } });
+  }
+}, 30000);
