@@ -10,6 +10,28 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://agentsphere:agentsphere_ci_pw@localhost:5439/agentsphere?schema=public
+      REDIS_URL: redis://localhost:6389
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: agentsphere
+          POSTGRES_USER: agentsphere
+          POSTGRES_PASSWORD: agentsphere_ci_pw
+        ports:
+          - 5439:5432
+        options: >-
+          --health-cmd "pg_isready -U agentsphere -d agentsphere"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6389:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,6 +41,8 @@ jobs:
       - run: npm ci
       - run: npm run db:generate
       - run: npm run build --workspace=@agentsphere/database
+      - run: npm run db:migrate
+      - run: npm run db:seed
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:reliability --workspace=@agentsphere/api
