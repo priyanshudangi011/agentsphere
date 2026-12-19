@@ -1,6 +1,88 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, session } from '../lib/api';
 import './playground.css';
-type Message = { role: 'user' | 'assistant'; text: string };
-export default function Playground() { const [input, setInput] = useState(''); const [busy, setBusy] = useState(false); const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', text: 'I am the Support Copilot. Responses are deterministic mock output; retrieved citations come from your tenant-authorized pgvector knowledge.' }]); const send = async () => { const text = input.trim(); if (!text || busy) return; setInput(''); setBusy(true); setMessages(current => [...current, { role: 'user', text }]); try { const state = session(); if (!state?.tenantId || !state.token) throw new Error('Sign in to use tenant knowledge'); const result = await api<{results: Array<{content:string; citation:{title:string}}> }>(`/tenants/${state.tenantId}/knowledge/vector-search?q=${encodeURIComponent(text)}`); const citations = result.results.slice(0, 3).map(item => item.citation.title).join(', '); setMessages(current => [...current, { role: 'assistant', text: `Deterministic mock response: I found ${result.results.length} authorized context matches for “${text}”. Human approval remains required before consequential actions.${citations ? ` Sources: ${citations}.` : ''}` }]); } catch (error) { setMessages(current => [...current, { role: 'assistant', text: `Unable to retrieve authorized context: ${error instanceof Error ? error.message : 'request failed'}` }]); } finally { setBusy(false); } }; return <main className="play"><header><a href="/dashboard">← Workspace</a><b>Agent playground</b><span className="sandbox">● MOCK / SANDBOX · PGVECTOR RAG</span></header><section className="play-body"><aside><small>AGENT</small><h2>Support Copilot</h2><p>Grounded support assistant</p><small>KNOWLEDGE SOURCES</small><label><input type="checkbox" defaultChecked/> Tenant policy library</label><label><input type="checkbox" defaultChecked/> Authorized pgvector</label><small>MODEL</small><div className="model">Deterministic mock v1 (not genuine inference)</div></aside><div className="chat"><div className="messages">{messages.map((message, index) => <div className={`message ${message.role}`} key={index}><span>{message.role === 'assistant' ? '◉' : 'PD'}</span><div>{message.text}{message.role === 'assistant' && <small>Source: tenant-authorized retrieval · model: deterministic mock</small>}</div></div>)}</div><div className="composer"><input value={input} disabled={busy} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} placeholder="Ask the agent something…"/><button disabled={busy} onClick={send}>{busy ? 'Retrieving…' : 'Send ↗'}</button></div></div></section></main>; }
+
+type Option = { id: string; name?: string; title?: string };
+type Message = { id: string; role: string; content: string; providerMode?: string; modelName?: string };
+export default function Playground() {
+  const [agents, setAgents] = useState<Option[]>([]);
+  const [threads, setThreads] = useState<Option[]>([]);
+  const [thread, setThread] = useState('');
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const tenant = () => {
+    const current = session();
+    if (!current?.tenantId || !current.token) throw new Error('Sign in to use the playground.');
+    return '/tenants/' + encodeURIComponent(current.tenantId);
+  };
+  const handleError = (failure: unknown) => setError(failure instanceof Error ? failure.message : 'Request failed.');
+  useEffect(() => {
+    async function load() {
+      const root = tenant();
+      const [available, saved] = await Promise.all([
+        api<{data: Option[]}>(root + '/agents'), api<{data: Option[]}>(root + '/playground'),
+      ]);
+      setAgents(available.data);
+      setThreads(saved.data);
+    }
+    load().catch(handleError);
+  }, []);
+  async function open(id: string) {
+    setBusy(true); setError('');
+    try {
+      const response = await api<{data: Message[]}>(tenant() + '/playground/' + id + '/messages');
+      setThread(id); setMessages(response.data);
+    } catch (failure) { handleError(failure); }
+    finally { setBusy(false); }
+  }
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const agentId = new FormData(event.currentTarget).get('agentId');
+    setBusy(true); setError('');
+    try {
+      const created = await api<Option>(tenant() + '/playground', { method: 'POST', body: JSON.stringify({
+        agentId, title: agents.find(agent => agent.id === agentId)?.name ?? 'Conversation',
+      }) });
+      setThreads(previous => [created, ...previous]); setThread(created.id); setMessages([]);
+    } catch (failure) { handleError(failure); }
+    finally { setBusy(false); }
+  }
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!thread || !input.trim() || busy) return;
+    setBusy(true); setError('');
+    try {
+      const reply = await api<{ data: Message[] }>(tenant() + '/playground/' + thread + '/messages', {
+        method: 'POST', body: JSON.stringify({ content: input }),
+      });
+      setMessages(previous => [...previous, ...reply.data]); setInput('');
+    } catch (failure) { handleError(failure); }
+    finally { setBusy(false); }
+  }
+  return <main className="play">
+    <header><a href="/dashboard">← Workspace</a><b>Agent playground</b></header>
+    <section className="play-body">
+      <aside>
+        <form onSubmit={create}>
+          <label>Agent <select name="agentId" required>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></label>
+          <button disabled={busy || !agents.length}>New conversation</button>
+        </form>
+        <h2>Saved conversations</h2>
+        {threads.map(item => <button key={item.id} disabled={busy} aria-pressed={thread === item.id} onClick={() => open(item.id)}>{item.title}</button>)}
+      </aside>
+      <div className="chat">
+        {error && <p role="alert">{error}</p>}
+        <div className="messages">{messages.map(message => <div className={'message ' + message.role} key={message.id}>
+          <div>{message.content}{message.role === 'assistant' && <small>{message.providerMode === 'mock' ? 'Deterministic mock' : 'Model gateway'} · {message.modelName}</small>}</div>
+        </div>)}</div>
+        <form className="composer" onSubmit={send}>
+          <input aria-label="Message" value={input} maxLength={4000} disabled={!thread || busy} onChange={event => setInput(event.target.value)} />
+          <button disabled={!thread || busy || !input.trim()}>{busy ? 'Working…' : 'Send'}</button>
+        </form>
+      </div>
+    </section>
+  </main>;
+}

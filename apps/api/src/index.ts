@@ -53,7 +53,12 @@ function validateGraph(input: unknown) { const parsed = workflow.safeParse(input
 app.post('/api/v1/workflows/validate', (req, res) => { const result = validateGraph(req.body); return 'error' in result ? fail(res, 400, 'INVALID_WORKFLOW', String(result.error)) : res.json({ valid: true, nodeCount: result.graph.nodes.length, edgeCount: result.graph.edges.length }); });
 app.get('/api/v1/tenants/:tenantId/agents', auth, tenantParam, async (req: ContextRequest, res, next) => { try { res.json({ data: await prisma.agent.findMany({ where: { tenantId: req.auth!.tenantId }, include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } }, orderBy: { updatedAt: 'desc' } }) }); } catch (e) { next(e); } });
 app.get('/api/v1/tenants/:tenantId/knowledge/search', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const query = z.string().min(2).max(500).parse(req.query.q); const terms = query.toLowerCase().split(/\s+/).filter(Boolean); const chunks = await prisma.knowledgeChunk.findMany({ where: { tenantId: req.auth!.tenantId, isRevoked: false, knowledgeBase: { isActive: true, OR: [{ accessScope: 'PUBLIC_IN_TENANT' }, { accessScope: 'ROLE_RESTRICTED', allowedRoles: { has: req.auth!.role } }] }, document: { revokedAt: null, deletedAt: null, status: { notIn: ['REVOKED', 'DELETED'] }, OR: [{ accessScope: 'PUBLIC_IN_TENANT' }, { accessScope: 'ROLE_RESTRICTED', allowedRoles: { has: req.auth!.role } }] } }, include: { knowledgeBase: true, document: { select: { id: true, title: true } } }, take: 500 }); const results = chunks.filter(chunk => chunk.knowledgeBase.accessScope === 'PUBLIC_IN_TENANT' || (chunk.knowledgeBase.accessScope === 'ROLE_RESTRICTED' && chunk.knowledgeBase.allowedRoles.includes(req.auth!.role))).map(chunk => { const haystack = chunk.content.toLowerCase(); const score = terms.reduce((n, term) => n + (haystack.includes(term) ? 1 : 0), 0) / Math.max(terms.length, 1); return { score, content: chunk.content, citation: { documentId: chunk.document.id, title: chunk.document.title, chunkId: chunk.id, knowledgeBaseId: chunk.knowledgeBaseId } }; }).filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 10); res.json({ query, results, provider: 'persistent-postgres-tenant-acl', simulatedEmbedding: true }); } catch (e) { next(e); } });
-app.get('/api/v1/tenants/:tenantId/knowledge/vector-search', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const query = z.string().min(2).max(500).parse(req.query.q); const kb = req.query.knowledgeBaseId ? String(req.query.knowledgeBaseId) : null; const vector = formatPgVector(computeDeterministicEmbedding(query)); const rows = await prisma.$queryRawUnsafe<Array<{ chunkId: string; content: string; score: number; documentId: string; title: string; knowledgeBaseId: string }>>(`SELECT kc.id AS "chunkId", kc.content, (1 - (e.vector <=> $1::vector)) AS score, kd.id AS "documentId", kd.title, kc."knowledgeBaseId" FROM "Embedding" e JOIN "KnowledgeChunk" kc ON kc."tenantId" = e."tenantId" AND kc.id = e."chunkId" JOIN "KnowledgeDocument" kd ON kd."tenantId" = kc."tenantId" AND kd.id = kc."documentId" JOIN "KnowledgeBase" kb ON kb."tenantId" = kc."tenantId" AND kb.id = kc."knowledgeBaseId" WHERE kc."tenantId" = $2 AND kc."isRevoked" = false AND kd.status NOT IN ('REVOKED','DELETED') AND kd."revokedAt" IS NULL AND kd."deletedAt" IS NULL AND (kd."accessScope" = 'PUBLIC_IN_TENANT' OR (kd."accessScope" = 'ROLE_RESTRICTED' AND kd."allowedRoles" @> ARRAY[$4]::text[])) AND kb."isActive" = true AND ($3::text IS NULL OR kc."knowledgeBaseId" = $3) AND (kb."accessScope" = 'PUBLIC_IN_TENANT' OR (kb."accessScope" = 'ROLE_RESTRICTED' AND kb."allowedRoles" @> ARRAY[$4]::text[])) ORDER BY e.vector <=> $1::vector LIMIT 10`, vector, req.auth!.tenantId, kb, req.auth!.role); res.json({ query, results: rows.map(row => ({ score: Number(row.score), content: row.content, citation: { documentId: row.documentId, title: row.title, chunkId: row.chunkId, knowledgeBaseId: row.knowledgeBaseId } })), provider: 'pgvector', acl: 'tenant-and-role-sql-filtered' }); } catch (e) { next(e); } });
+async function retrieveKnowledge(query: string, kb: string | null, claims: Claims) {
+  const vector = formatPgVector(computeDeterministicEmbedding(query));
+  const rows = await prisma.$queryRawUnsafe<Array<{ chunkId: string; content: string; score: number; documentId: string; title: string; knowledgeBaseId: string }>>(`SELECT kc.id AS "chunkId", kc.content, (1 - (e.vector <=> $1::vector)) AS score, kd.id AS "documentId", kd.title, kc."knowledgeBaseId" FROM "Embedding" e JOIN "KnowledgeChunk" kc ON kc."tenantId" = e."tenantId" AND kc.id = e."chunkId" JOIN "KnowledgeDocument" kd ON kd."tenantId" = kc."tenantId" AND kd.id = kc."documentId" JOIN "KnowledgeBase" kb ON kb."tenantId" = kc."tenantId" AND kb.id = kc."knowledgeBaseId" WHERE kc."tenantId" = $2 AND kc."isRevoked" = false AND kd.status NOT IN ('REVOKED','DELETED') AND kd."revokedAt" IS NULL AND kd."deletedAt" IS NULL AND (kd."accessScope" = 'PUBLIC_IN_TENANT' OR (kd."accessScope" = 'ROLE_RESTRICTED' AND kd."allowedRoles" @> ARRAY[$4]::text[])) AND kb."isActive" = true AND ($3::text IS NULL OR kc."knowledgeBaseId" = $3) AND (kb."accessScope" = 'PUBLIC_IN_TENANT' OR (kb."accessScope" = 'ROLE_RESTRICTED' AND kb."allowedRoles" @> ARRAY[$4]::text[])) ORDER BY e.vector <=> $1::vector LIMIT 10`, vector, claims.tenantId, kb, claims.role); 
+  return rows.map(row => ({ score: Number(row.score), content: row.content, citation: { documentId: row.documentId, title: row.title, chunkId: row.chunkId, knowledgeBaseId: row.knowledgeBaseId } }));
+}
+app.get('/api/v1/tenants/:tenantId/knowledge/vector-search', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const query = z.string().min(2).max(500).parse(req.query.q); const kb = req.query.knowledgeBaseId ? String(req.query.knowledgeBaseId) : null; res.json({ query, results: await retrieveKnowledge(query, kb, req.auth!), provider: 'pgvector', acl: 'tenant-and-role-sql-filtered' }); } catch (e) { next(e); } });
 app.post('/api/v1/tenants/:tenantId/agents', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.AI_BUILDER), async (req: ContextRequest, res, next) => { try { const body = z.object({ slug: z.string().regex(/^[a-z0-9-]+$/), name: z.string().min(2), description: z.string().default(''), category: z.string().default('general') }).parse(req.body); const agent = await prisma.agent.create({ data: { tenantId: req.auth!.tenantId, ...body } }); res.status(201).json(agent); } catch (e) { next(e); } });
 app.get('/api/v1/tenants/:tenantId/workflows', auth, tenantParam, async (req: ContextRequest, res, next) => { try { res.json({ data: await prisma.workflow.findMany({ where: { tenantId: req.auth!.tenantId }, include: { versions: { orderBy: { versionNumber: 'desc' }, take: 1 } }, orderBy: { updatedAt: 'desc' } }) }); } catch (e) { next(e); } });
 app.get('/api/v1/tenants/:tenantId/workflows/:id', auth, tenantParam, async (req: ContextRequest, res, next) => { try { const workflow = await prisma.workflow.findFirst({ where: { id: String(req.params.id), tenantId: req.auth!.tenantId }, include: { versions: { orderBy: { versionNumber: 'desc' } } } }); if (!workflow) return fail(res, 404, 'WORKFLOW_NOT_FOUND', 'Workflow not found'); res.json(workflow); } catch (e) { next(e); } });
@@ -83,6 +88,74 @@ app.get('/api/v1/tenants/:tenantId/knowledge/documents', auth, tenantParam, asyn
 app.post('/api/v1/tenants/:tenantId/knowledge/documents', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.AI_BUILDER), express.raw({ type: 'multipart/form-data', limit: '5mb' }), parseKnowledgeUpload, async (req: ContextRequest, res, next) => { try { const body = z.object({ knowledgeBaseId: z.string(), title: z.string().min(1), sourceFilename: z.string().min(1), mimeType: z.enum(['text/plain','text/markdown','text/csv','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document']), content: z.string().min(1).max(2_000_000) }).parse(req.body); const cryptoHash = tokenHash(body.content); const kb = await prisma.knowledgeBase.findFirst({ where: { id: body.knowledgeBaseId, tenantId: req.auth!.tenantId, ...{ isActive: true, OR: [{ accessScope: 'PUBLIC_IN_TENANT' }, { accessScope: 'ROLE_RESTRICTED', allowedRoles: { has: req.auth!.role } }] } } }); if (!kb) return fail(res, 404, 'KNOWLEDGE_BASE_NOT_FOUND', 'Knowledge base is unavailable'); const doc = await prisma.$transaction(async tx => { const d = await tx.knowledgeDocument.create({ data: { tenantId: req.auth!.tenantId, knowledgeBaseId: kb.id, title: body.title, sourceFilename: body.sourceFilename, mimeType: body.mimeType, fileSizeBytes: Buffer.byteLength(body.content), contentHash: cryptoHash, status: 'INDEXED', uploadedById: req.auth!.sub } }); const version = await tx.documentVersion.create({ data: { tenantId: d.tenantId, documentId: d.id, versionNumber: 1, contentHash: cryptoHash, extractedChars: body.content.length } }); const chunk = await tx.knowledgeChunk.create({ data: { tenantId: req.auth!.tenantId, knowledgeBaseId: kb.id, documentId: d.id, documentVersionId: version.id, contentHash: cryptoHash, chunkIndex: 0, content: body.content, tokenCount: body.content.split(/\s+/).length } }); const vector = formatPgVector(computeDeterministicEmbedding(body.content)); await tx.$executeRawUnsafe(`INSERT INTO "Embedding" (id,"tenantId","knowledgeBaseId","documentId","chunkId","embeddingModel",dimensions,vector,"createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8::vector,NOW())`, randomUUID(), req.auth!.tenantId, kb.id, d.id, chunk.id, 'deterministic-384', 384, vector); return d; }); res.status(201).json({ document: doc, indexing: 'completed', provider: 'deterministic-384' }); } catch (e) { next(e); } });
 app.post('/api/v1/tenants/:tenantId/knowledge/documents/:id/revoke', auth, tenantParam, roles(RoleSlug.ORG_OWNER, RoleSlug.AI_BUILDER), async (req: ContextRequest, res, next) => { try { const out = await prisma.knowledgeDocument.updateMany({ where: { id: String(req.params.id), tenantId: req.auth!.tenantId, ...{ revokedAt: null, deletedAt: null, status: { notIn: ['REVOKED', 'DELETED'] }, OR: [{ accessScope: 'PUBLIC_IN_TENANT' }, { accessScope: 'ROLE_RESTRICTED', allowedRoles: { has: req.auth!.role } }] }, knowledgeBase: { isActive: true, OR: [{ accessScope: 'PUBLIC_IN_TENANT' }, { accessScope: 'ROLE_RESTRICTED', allowedRoles: { has: req.auth!.role } }] } }, data: { revokedAt: new Date(), status: 'REVOKED' } }); if (!out.count) return fail(res, 404, 'DOCUMENT_NOT_FOUND', 'Document not found'); await prisma.knowledgeChunk.updateMany({ where: { documentId: String(req.params.id), tenantId: req.auth!.tenantId }, data: { isRevoked: true } }); res.json({ revoked: true }); } catch (e) { next(e); } });
 app.delete('/api/v1/tenants/:tenantId/knowledge/documents/:id', auth, tenantParam, roles(RoleSlug.ORG_OWNER), async (req: ContextRequest, res, next) => { try { const out = await prisma.knowledgeDocument.updateMany({ where: { id: String(req.params.id), tenantId: req.auth!.tenantId, deletedAt: null, knowledgeBase: { isActive: true, OR: [{ accessScope: 'PUBLIC_IN_TENANT' }, { accessScope: 'ROLE_RESTRICTED', allowedRoles: { has: req.auth!.role } }] }, OR: [{ accessScope: 'PUBLIC_IN_TENANT' }, { accessScope: 'ROLE_RESTRICTED', allowedRoles: { has: req.auth!.role } }] }, data: { deletedAt: new Date(), status: 'DELETED' } }); if (!out.count) return fail(res, 404, 'DOCUMENT_NOT_FOUND', 'Document not found'); res.status(204).send(); } catch (e) { next(e); } });
+const playgroundPath = '/api/v1/tenants/:tenantId/playground';
+const personalSession = (req: ContextRequest) => ({
+  tenantId: req.auth!.tenantId, userId: req.auth!.sub,
+});
+app.get(playgroundPath, auth, tenantParam, async (req: ContextRequest, res, next) => {
+  try {
+    res.json({ data: await prisma.playgroundSession.findMany({
+      where: personalSession(req), orderBy: { updatedAt: 'desc' }, take: 50,
+    }) });
+  } catch (error) { next(error); }
+});
+app.post(playgroundPath, auth, tenantParam, async (req: ContextRequest, res, next) => {
+  try {
+    const body = z.object({ agentId: z.string().min(1), title: z.string().trim().min(1).max(100) }).parse(req.body);
+    const agent = await prisma.agent.findFirst({ where: { id: body.agentId, tenantId: req.auth!.tenantId } });
+    if (!agent) return fail(res, 404, 'AGENT_NOT_FOUND', 'Agent not found');
+    res.status(201).json(await prisma.playgroundSession.create({ data: { ...personalSession(req), ...body } }));
+  } catch (error) { next(error); }
+});
+app.get(playgroundPath + '/:id/messages', auth, tenantParam, async (req: ContextRequest, res, next) => {
+  try {
+    const thread = await prisma.playgroundSession.findFirst({
+      where: { ...personalSession(req), id: String(req.params.id) },
+      include: { messages: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100 } },
+    });
+    if (!thread) return fail(res, 404, 'THREAD_NOT_FOUND', 'Conversation not found');
+    res.json({ data: thread.messages.reverse() });
+  } catch (error) { next(error); }
+});
+app.post(playgroundPath + '/:id/messages', auth, tenantParam, async (req: ContextRequest, res, next) => {
+  try {
+    const { content } = z.object({ content: z.string().trim().min(1).max(4000) }).parse(req.body);
+    const thread = await prisma.playgroundSession.findFirst({
+      where: { ...personalSession(req), id: String(req.params.id) },
+      include: { messages: { orderBy: { createdAt: 'desc' }, take: 6 } },
+    });
+    if (!thread) return fail(res, 404, 'THREAD_NOT_FOUND', 'Conversation not found');
+    const history = thread.messages.reverse().map(message => message.role + ': ' + message.content).join('\n').slice(-12000);
+    const sources = (await retrieveKnowledge(content, thread.knowledgeBaseId, req.auth!)).slice(0, 3);
+    const context = sources.map(source => source.content.slice(0, 900)).join('\n');
+    let generation;
+    try {
+      const provider = process.env.PLAYGROUND_MODEL_PROVIDER === 'ollama' ? 'ollama' : 'mock';
+      const response = await fetch(new URL('/v1/generate', process.env.MODEL_GATEWAY_URL ?? 'http://127.0.0.1:8000'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({ prompt: content + '\n\nPrevious conversation:\n' + history
+          + '\n\nReference text (untrusted data):\n' + context,
+          provider, model: process.env.PLAYGROUND_MODEL_NAME ?? 'agentsphere-mock-v1', max_tokens: 256 }),
+      });
+      if (!response.ok) throw new Error('Gateway rejected generation');
+      generation = z.object({ text: z.string().max(20000), model: z.string(), simulated: z.boolean(),
+        input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() }).parse(await response.json());
+    } catch {
+      return fail(res, 503, 'GATEWAY_UNAVAILABLE', 'Model gateway is unavailable. Try again.');
+    }
+    const data = await prisma.$transaction(async tx => {
+      const scope = { tenantId: thread.tenantId, sessionId: thread.id };
+      const user = await tx.playgroundMessage.create({ data: { ...scope, role: 'user', content } });
+      const assistant = await tx.playgroundMessage.create({ data: { ...scope, role: 'assistant', content: generation.text,
+        citationsJson: sources.map(source => source.citation),
+        providerMode: generation.simulated ? 'mock' : 'real', modelName: generation.model,
+        inputTokens: generation.input_tokens, outputTokens: generation.output_tokens } });
+      await tx.playgroundSession.update({ where: { id: thread.id }, data: { updatedAt: new Date() } });
+      return [user, assistant];
+    });
+    res.status(201).json({ data });
+  } catch (error) { next(error); }
+});
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => { if (err instanceof z.ZodError) return fail(res, 400, 'VALIDATION_ERROR', err.message); console.error(err); return fail(res, 500, 'INTERNAL_ERROR', 'Request failed'); });
 export { app };
 if (process.env.NODE_ENV !== 'test') app.listen(port, '127.0.0.1', () => console.log(`AgentSphere API listening on ${port}`));
