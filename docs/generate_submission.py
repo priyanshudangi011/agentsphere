@@ -46,7 +46,7 @@ def main():
              Paragraph(intro, styles["BodyText"]),
              Paragraph(proof, styles["BodyText"]),
              Paragraph(notes, styles["BodyText"]),
-             Paragraph(f'<link href="{demo}" color="#244bcc">Temporary HTTPS demo</link> | <link href="{demo}/home" color="#244bcc">Website</link> | <link href="{demo}/readyz" color="#244bcc">API readiness</link> | <link href="{demo}/api/v1/openapi.json" color="#244bcc">OpenAPI</link>', styles["BodyText"]),
+             Paragraph(f'<link href="{demo}/demo" color="#244bcc">Evaluator role picker</link> | <link href="{demo}/home" color="#244bcc">Website</link> | <link href="{demo}/readyz" color="#244bcc">API readiness</link> | <link href="{demo}/api/v1/openapi.json" color="#244bcc">OpenAPI</link>', styles["BodyText"]),
              Paragraph(f'<link href="{repository}" color="#244bcc">GitHub repository</link>', styles["BodyText"]),
              Spacer(1, 12)]
     markdown = ["# AgentSphere assessment evidence", "", intro, "", proof, "", notes, "",
@@ -55,8 +55,8 @@ def main():
     for number, (title, status, evidence) in enumerate(ASSESSMENTS, 1):
         heading = f"{number:02} {title}"
         markdown.append(f"| {heading} | {status} | {evidence} |")
-        story.extend([Paragraph(heading, styles["Heading3"]),
-                      Paragraph(f"<b>{status}</b> &nbsp; {evidence}", styles["BodyText"])])
+        story.append(KeepTogether([Paragraph(heading, styles["Heading3"]),
+                                   Paragraph(f"<b>{status}</b> &nbsp; {evidence}", styles["BodyText"])]))
     screenshots = sorted((HERE / "screenshots").glob("roles-*/dashboard.png"))
     if screenshots:
         story.extend([PageBreak(), Paragraph("Hosted browser evidence", styles["Title"])])
