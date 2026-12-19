@@ -1,0 +1,8 @@
+Metadata-Version: 2.4
+Name: agentsphere-knowledge-pipeline
+Version: 1.0.0
+Requires-Python: >=3.11
+Requires-Dist: pypdf<6,>=5.1
+Requires-Dist: python-docx<2,>=1.1
+Provides-Extra: test
+Requires-Dist: pytest<9,>=8.3; extra == "test"
