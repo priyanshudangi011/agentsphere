@@ -27,7 +27,7 @@ createServer(async (req, res) => {
   try {
     const { pathname, search } = new URL(req.url, 'http://localhost');
     const read = req.method === 'GET' || req.method === 'HEAD';
-    if (read && pathname === '/') return reply(res, 200, page, 'text/html; charset=utf-8');
+    if (read && (pathname === '/' || pathname === '/login')) return reply(res, 200, page, 'text/html; charset=utf-8');
     if (read && pathname === '/demo-session.js') return reply(res, 200, client, 'text/javascript; charset=utf-8');
     if (req.method === 'POST' && pathname === '/demo-session') {
       const now = Date.now();
@@ -54,7 +54,7 @@ createServer(async (req, res) => {
         const session = sessions.get(req.headers.authorization?.replace(/^Bearer /, ''));
         if (!session || session.expires <= Date.now()) return reply(res, 401, '{"error":{"message":"Open a demo session first"}}');
         const prefix = '/api/v1/tenants/' + session.tenantId;
-        const allowed = ['/dashboard', '/executions', '/agents', '/workflows', '/knowledge/vector-search', '/knowledge/documents'];
+        const allowed = ['/dashboard', '/executions', '/agents', '/approvals', '/workflows', '/knowledge/vector-search', '/knowledge/documents'];
         if (pathname !== '/api/v1/auth/me' && !allowed.some(route => pathname === prefix + route)) {
           return reply(res, 403, '{"error":{"message":"This resource is outside the public demo"}}');
         }
@@ -62,7 +62,7 @@ createServer(async (req, res) => {
       }
       upstream = api + pathname + search;
     } else {
-      if (!['/home', '/dashboard', '/executions', '/knowledge', '/builder', '/playground', '/favicon.ico'].includes(pathname)
+      if (!['/home', '/dashboard', '/agents', '/approvals', '/executions', '/knowledge', '/builder', '/playground', '/favicon.ico'].includes(pathname)
           && !pathname.startsWith('/_next/static/')) return reply(res, 404, '{"error":{"message":"Not found"}}');
       upstream = web + (pathname === '/home' ? '/' : pathname) + search;
     }

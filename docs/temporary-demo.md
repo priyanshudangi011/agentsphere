@@ -12,4 +12,4 @@ Recreate from the AgentSphere checkout after the isolated Compose stack is healt
 2. Start `node scripts/demo-proxy.mjs`.
 3. Run `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:4218` and use the newly assigned URL. The URL expires when the tunnel process stops.
 
-Permanent hosting was not provisioned. The Render connector requires a confirmed workspace, Neon reported four active projects without confirming the account plan, and an independent Redis account allocation was not verified.
+Permanent hosting was not provisioned. The confirmed Render workspace already uses its single free PostgreSQL slot and single free Redis-compatible Key Value slot for an older project. Neon reported four active projects on its Free plan, but an independent free Redis service and sufficient billing-safe Render usage remained unverified. No existing resources were changed.

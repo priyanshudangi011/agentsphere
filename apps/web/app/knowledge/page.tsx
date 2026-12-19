@@ -1,31 +1,108 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
+import { FileText, Search, UploadCloud } from 'lucide-react';
 import { api, session } from '../lib/api';
+import './knowledge.css';
+
+type Library = { id: string; name: string };
+type Document = { id: string; title: string; sourceFilename: string; status: string };
+type Result = { content: string; citation: { title: string; chunkId: string } };
+function root() {
+  const state = session();
+  if (!state?.token || !state.tenantId) throw new Error('Sign in to access knowledge.');
+  return '/tenants/' + encodeURIComponent(state.tenantId) + '/knowledge';
+}
+
 export default function Knowledge() {
-  const [libraries, setLibraries] = useState<Array<{id:string; name:string}>>([]);
+  const [libraries, setLibraries] = useState<Library[]>([]);
+  const [role, setRole] = useState('');
+  const [docs, setDocs] = useState<Document[]>([]);
+  const [file, setFile] = useState<File>();
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<Result[]>([]);
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('Loading knowledge…');
+  const [error, setError] = useState('');
+  const fail = (failure: unknown) => setError(failure instanceof Error ? failure.message : 'Knowledge request failed.');
+  async function load() {
+    const response = await api<{data: Document[]}>(root() + '/documents');
+    setDocs(response.data);
+    setStatus(response.data.length + ' documents');
+  }
   useEffect(() => {
-    const state = session();
-    if (state?.tenantId) api<{data: typeof libraries}>(`/tenants/${state.tenantId}/knowledge/libraries`)
-      .then(result => setLibraries(result.data)).catch(() => undefined);
+    load().catch(failure => { setStatus(''); fail(failure); });
+    if (!session()?.token) return;
+    api<{role: string}>('/auth/me').then(async identity => {
+      setRole(identity.role);
+      if (identity.role === 'ORG_OWNER' || identity.role === 'AI_BUILDER') {
+        const response = await api<{data: Library[]}>(root() + '/libraries');
+        setLibraries(response.data);
+      }
+    }).catch(fail);
   }, []);
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const state = session();
-    if (!state?.tenantId || busy) return;
+    if (!file || busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('Uploading and indexing…');
     const form = event.currentTarget;
     const body = new FormData(form);
-    setBusy(true);
-    setStatus('Uploading and indexing…');
+    body.set('file', file);
     try {
-      await api(`/tenants/${state.tenantId}/knowledge/documents`, { method: 'POST', body });
+      await api(root() + '/documents', { method: 'POST', body });
+      setFile(undefined);
       form.reset();
       await load();
-      setStatus('Document indexed. It is available in authorized search.');
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Upload failed');
-    } finally {
-      setBusy(false);
-    }
+      setStatus('Document indexed and available in authorized search.');
+    } catch (failure) { fail(failure); setStatus(''); }
+    finally { setBusy(false); }
   }
- const [q,setQ]=useState(''); const [rows,setRows]=useState<Array<{content:string;citation:{title:string}}>>([]); const [docs,setDocs]=useState<any[]>([]); const [status,setStatus]=useState('Search your tenant-authorized knowledge'); const load=async()=>{const s=session();if(!s?.tenantId)return;const r=await api<{data:any[]}>(`/tenants/${s.tenantId}/knowledge/documents`);setDocs(r.data)}; const search=async()=>{const s=session(); if(!s?.tenantId){setStatus('Sign in to search knowledge');return} try{setStatus('Searching pgvector…'); const r=await api<{results:Array<{content:string;citation:{title:string}}> }>(`/tenants/${s.tenantId}/knowledge/vector-search?q=${encodeURIComponent(q)}`); setRows(r.results); setStatus(`${r.results.length} authorized citations · provider: pgvector`)}catch(e){setStatus(e instanceof Error?e.message:'Search failed')}}; const revoke=async(id:string)=>{const s=session();if(!s?.tenantId)return;await api(`/tenants/${s.tenantId}/knowledge/documents/${id}/revoke`,{method:'POST'});load()}; const remove=async(id:string)=>{const s=session();if(!s?.tenantId)return;await api(`/tenants/${s.tenantId}/knowledge/documents/${id}`,{method:'DELETE'});load()}; return <main style={{maxWidth:960,margin:'40px auto',padding:24,fontFamily:'system-ui'}}><a href="/dashboard">← Workspace</a><h1>Knowledge management</h1><p>Tenant-scoped indexing, vector retrieval and revocation controls.</p>{libraries.length > 0 && <form onSubmit={upload}><label>Library <select name="knowledgeBaseId" required>{libraries.map(library => <option key={library.id} value={library.id}>{library.name}</option>)}</select></label><label>Document <input name="file" type="file" accept=".pdf,.docx,.txt,.md,.csv" required /></label><button disabled={busy}>{busy ? 'Indexing…' : 'Upload document'}</button></form>}<button onClick={load}>Refresh documents</button>{docs.map(d=><div key={d.id} style={{padding:10,borderBottom:'1px solid #ddd'}}><b>{d.title}</b> · {d.status} · {d.sourceFilename}<button onClick={()=>revoke(d.id)} style={{marginLeft:8}}>Revoke</button><button onClick={()=>remove(d.id)} style={{marginLeft:8}}>Delete</button></div>)}<div style={{display:'flex',gap:8,marginTop:20}}><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search policies, orders, guides…" style={{flex:1,padding:12}}/><button onClick={search} disabled={!q.trim()}>Search</button></div><p role="status">{status}</p>{rows.map((r,i)=><article key={i} style={{padding:16,margin:'12px 0',border:'1px solid #ddd',borderRadius:10}}><b>{r.citation.title}</b><p>{r.content}</p><small>Authorized citation · vector similarity</small></article>)}</main> }
+  async function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setStatus('Searching authorized sources…');
+    try {
+      const response = await api<{results: Result[]}>(root() + '/vector-search?q=' + encodeURIComponent(query.trim()));
+      setResults(response.results);
+      setStatus(response.results.length + ' authorized citations · pgvector');
+    } catch (failure) { setResults([]); setStatus(''); fail(failure); }
+    finally { setBusy(false); }
+  }
+  async function changeDocument(id: string, action: 'revoke' | 'delete') {
+    setBusy(true);
+    setError('');
+    try {
+      await api(root() + '/documents/' + encodeURIComponent(id) + (action === 'revoke' ? '/revoke' : ''), { method: action === 'revoke' ? 'POST' : 'DELETE' });
+      setResults([]);
+      await load();
+    } catch (failure) { fail(failure); }
+    finally { setBusy(false); }
+  }
+  return <main className="knowledge-page">
+    <Link href="/dashboard">← Workspace</Link><h1>Knowledge management</h1>
+    <p>Index documents and search the sources your role is authorized to use.</p>
+    {libraries.length > 0 && <form className="knowledge-upload" onSubmit={upload}>
+      <h2>Upload a document</h2>
+      <label>Library <select name="knowledgeBaseId" required>{libraries.map(library => <option key={library.id} value={library.id}>{library.name}</option>)}</select></label>
+      <label className="knowledge-drop" onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); setFile(event.dataTransfer.files[0]); }}>
+        <UploadCloud size={26}/><span>{file?.name ?? 'Drop a file or choose a document'}</span><small>PDF, DOCX, TXT, Markdown or CSV</small>
+        <input aria-label="Document" type="file" accept=".pdf,.docx,.txt,.md,.csv" onChange={event => setFile(event.target.files?.[0])} />
+      </label>
+      <button disabled={busy || !file}>Upload and index</button>
+    </form>}
+    <form className="knowledge-search" onSubmit={search}>
+      <input aria-label="Search knowledge" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search policies, orders, guides…" />
+      <button disabled={busy || query.trim().length < 2}><Search size={16}/> Search</button>
+    </form>
+    <p role="status">{status}</p>{error && <p className="knowledge-error" role="alert">{error}</p>}
+    {results.map(result => <article className="knowledge-item" key={result.citation.chunkId}><b>{result.citation.title}</b><p>{result.content}</p><small>Authorized source</small></article>)}
+    <div className="knowledge-heading"><h2>Documents</h2><button disabled={busy} onClick={() => load().catch(fail)}>Refresh</button></div>
+    {docs.map(document => <article className="knowledge-item knowledge-document" key={document.id}>
+      <FileText size={20}/><div><b>{document.title}</b><small>{document.sourceFilename}</small></div><span className="knowledge-badge">{document.status}</span>
+      <div className="knowledge-actions">{(role === 'ORG_OWNER' || role === 'AI_BUILDER') && document.status !== 'REVOKED' && <button disabled={busy} onClick={() => changeDocument(document.id, 'revoke')}>Revoke</button>}{role === 'ORG_OWNER' && <button disabled={busy} onClick={() => { if (window.confirm('Delete this document from the library?')) void changeDocument(document.id, 'delete'); }}>Delete</button>}</div>
+    </article>)}
+  </main>;
+}
