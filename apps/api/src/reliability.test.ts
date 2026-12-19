@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { randomInt } from 'node:crypto';
 dotenv.config({ path: new URL('../../../.env', import.meta.url) });
 import { describe, expect, it } from 'vitest';
 import { prisma, ReservationStatus } from '@agentsphere/database';
@@ -6,8 +7,9 @@ import { prisma, ReservationStatus } from '@agentsphere/database';
 describe('PostgreSQL budget reservation reliability', () => {
   it('prevents concurrent overspending and preserves reconciliation idempotency', async () => {
     const tenant = await prisma.tenant.findFirstOrThrow({ where: { slug: 'apex-fintech' } });
-    const periodStart = new Date(Date.UTC(2200 + (Math.floor(Date.now() / 1000) % 10000), 0, 1));
-    const limit = await prisma.budgetLimit.create({ data: { tenantId: tenant.id, period: 'MONTHLY', limitMicrocents: 100, periodStart, periodEnd: new Date('2099-02-01T00:00:00.000Z') } });
+    const periodStart = new Date(Date.UTC(2200, 0, 1) + randomInt(1, 1_000_000_000));
+    const periodEnd = new Date(periodStart.getTime() + 31 * 86_400_000);
+    const limit = await prisma.budgetLimit.create({ data: { tenantId: tenant.id, period: 'MONTHLY', limitMicrocents: 100, periodStart, periodEnd } });
     const attempts = await Promise.all(Array.from({ length: 10 }, async () => prisma.budgetLimit.updateMany({ where: { id: limit.id, reservedMicrocents: { lte: 40 } }, data: { reservedMicrocents: { increment: 60 } } })));
     expect(attempts.filter(result => result.count === 1)).toHaveLength(1);
     const afterReserve = await prisma.budgetLimit.findUniqueOrThrow({ where: { id: limit.id } });

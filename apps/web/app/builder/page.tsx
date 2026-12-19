@@ -60,6 +60,11 @@ export default function Builder() {
     setNodes(previous => previous.map(node => node.id === selectedNode ? { ...node,
       data: { ...node.data, config: { ...node.data.config, toolName: name } } } : node));
   }
+  function saveToolArg(key: string, value: string) {
+    setNodes(previous => previous.map(node => node.id === selectedNode ? { ...node, data: { ...node.data, config: {
+      ...node.data.config, args: { ...(node.data.config.args as Config | undefined), [key]: value },
+    } } } : node));
+  }
   async function action(type: 'validate' | 'save' | 'publish' | 'execute') {
     setBusy(true); setMessage(''); setError('');
     try {
@@ -88,6 +93,7 @@ export default function Builder() {
     finally { setBusy(false); }
   }
   const node = nodes.find(candidate => candidate.id === selectedNode);
+  const toolArgs = node?.data.config.args as Config | undefined;
   return <main className="builder">
     <header><Link href="/dashboard">← Workspace</Link><b>Workflow builder</b><div>
       <button disabled={busy} onClick={() => action('validate')}>Validate</button>
@@ -102,6 +108,11 @@ export default function Builder() {
       <h3>Node palette</h3><div className="builder-palette">{Object.entries(palette).map(([kind,label]) => <button key={kind} onClick={() => add(kind as keyof typeof palette)}>＋ {label}</button>)}</div>
       {node && <section className="builder-config"><h3>Selected node</h3><label>Node label<input value={node.data.label} onChange={event => saveLabel(event.target.value)}/></label>
         {node.data.kind === 'tool' && <label>Authorized tool name<input value={String(node.data.config.toolName ?? '')} onChange={event => saveTool(event.target.value)}/></label>}
+        {node.data.kind === 'tool' && node.data.config.toolName === 'create_approved_sandbox_ticket' && <>
+          <label>Ticket title<input maxLength={150} value={String(toolArgs?.title ?? '')} onChange={event => saveToolArg('title', event.target.value)}/></label>
+          <label>Priority<select value={String(toolArgs?.priority ?? '')} onChange={event => saveToolArg('priority', event.target.value)}><option value="">Choose a priority</option>{['low','medium','high','critical'].map(priority => <option key={priority}>{priority}</option>)}</select></label>
+          <label>Ticket summary<input maxLength={2000} value={String(toolArgs?.summary ?? '')} onChange={event => saveToolArg('summary', event.target.value)}/></label>
+        </>}
       </section>}
       {(message || busy) && <p role="status">{busy ? 'Working…' : message}</p>}{error && <p role="alert">{error}</p>}
       <Link href="/executions">View execution logs</Link>

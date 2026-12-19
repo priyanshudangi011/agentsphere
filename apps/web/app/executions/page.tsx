@@ -8,7 +8,7 @@ import './executions.css';
 type Run = { id: string; status: string; stepCount: number; currentNodeKey?: string; totalCostMicrocents?: number; createdAt: string };
 type Detail = Run & {
   checkpoints: {id:string; stepIndex:number; phase:string; nodeKey:string}[];
-  steps: {id:string; stepIndex:number; nodeKey:string; status:string}[];
+  steps: {id:string; stepIndex:number; nodeKey:string; status:string; outputJson?:{ticketId?:string}}[];
   approvalRequests: {id:string; toolName:string; status:string; expiresAt:string}[];
 };
 function tenant() {
@@ -39,7 +39,10 @@ export default function Executions() {
   const canApprove = !readOnly && ['ORG_OWNER','WORKFLOW_OPERATOR'].includes(role);
   const canCancel = !readOnly && (canApprove || role === 'AI_BUILDER');
   async function update(path:string, body?:object) {
-    await api(tenant() + path, { method:'POST', ...(body ? {body:JSON.stringify(body)} : {}) });
+    const result = await api<{execution?:{id:string}}>(tenant() + path, { method:'POST', ...(body ? {body:JSON.stringify(body)} : {}) });
+    if (path.endsWith('/resume') && result.execution) {
+      await api(tenant() + '/executions/' + encodeURIComponent(result.execution.id) + '/run', { method:'POST' });
+    }
     await load();
     if (selected) await open(selected.id);
   }
@@ -55,6 +58,7 @@ export default function Executions() {
       </button>)}</section>
       <section className="knowledge-item execution-detail">{selected ? <>
         <h2>{selected.status}</h2><p>Current node {selected.currentNodeKey ?? '—'} · {(selected.totalCostMicrocents ?? 0).toLocaleString()} microcents</p>
+        {canCancel && ['QUEUED','RUNNING'].includes(selected.status) && <button disabled={busy} onClick={() => request(() => update('/executions/' + selected.id + '/run'))}>Continue execution</button>}
         {canCancel && ['QUEUED','RUNNING','AWAITING_APPROVAL'].includes(selected.status) && <button disabled={busy} onClick={() => request(() => update('/executions/' + selected.id + '/cancel'))}>Cancel execution</button>}
         <h3>Checkpoints</h3>{selected.checkpoints.length ? <ol>{selected.checkpoints.map(checkpoint => <li key={checkpoint.id}>#{checkpoint.stepIndex} {checkpoint.phase} · {checkpoint.nodeKey}</li>)}</ol> : <p>No checkpoints recorded.</p>}
         <h3>Approvals</h3>{selected.approvalRequests.length ? selected.approvalRequests.map(approval => <div className="execution-approval" key={approval.id}>
@@ -62,7 +66,7 @@ export default function Executions() {
           {canApprove && approval.status === 'PENDING' && new Date(approval.expiresAt) > new Date() && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/decision', {decision:'APPROVED'}))}>Approve</button>}
           {canApprove && approval.status === 'APPROVED' && selected.status === 'AWAITING_APPROVAL' && <button disabled={busy} onClick={() => request(() => update('/approvals/' + approval.id + '/resume'))}>Resume</button>}
         </div>) : <p>No approval requests.</p>}
-        <h3>Steps</h3>{selected.steps.length ? <ol>{selected.steps.map(step => <li key={step.id}>#{step.stepIndex} {step.nodeKey} · {step.status}</li>)}</ol> : <p>No steps recorded.</p>}
+        <h3>Steps</h3>{selected.steps.length ? <ol>{selected.steps.map(step => <li key={step.id}>#{step.stepIndex} {step.nodeKey} · {step.status}{step.outputJson?.ticketId && <small> · Ticket {step.outputJson.ticketId}</small>}</li>)}</ol> : <p>No steps recorded.</p>}
       </> : <p>Select an execution to inspect its status, checkpoints and approvals.</p>}</section>
     </div>
   </main>;

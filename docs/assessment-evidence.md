@@ -4,7 +4,7 @@ Next.js calls the Express API for tenant-scoped operations. PostgreSQL stores wo
 
 Twelve API tests passed across six files. An encrypted PostgreSQL restore matched source counts for tenants, documents, embeddings and executions.
 
-The public demo is temporary and read-only. Local Chromium covered authenticated owner operations against PostgreSQL, Redis and the mock gateway. Permanent hosting, approval side-effect recovery and genuine inference remain pending.
+The public demo is temporary and read-only. Local Chromium covered authenticated owner operations against PostgreSQL, Redis and the mock gateway. Permanent hosting, general outbox recovery and genuine inference remain pending.
 
 [Temporary demo](https://cheers-playing-breaking-functional.trycloudflare.com) · [API readiness](https://cheers-playing-breaking-functional.trycloudflare.com/readyz)
 
@@ -16,12 +16,12 @@ The public demo is temporary and read-only. Local Chromium covered authenticated
 | 04 AI platform security | PARTIAL | Verified tenant and document ACLs plus API-key scope, tenant, expiry and revocation checks. |
 | 05 Python document pipeline | PARTIAL | Real PDF, DOCX and TXT multipart uploads were indexed and retrieved through PostgreSQL. |
 | 06 FastAPI model gateway | PARTIAL | Authenticated mock generation and history persistence verified against FastAPI. Gateway failure returned 503 and preserved history. |
-| 07 Agent orchestration engine | PARTIAL | Version snapshots and checkpoints exist. Restart, cancellation and approval-effect verification are pending. |
+| 07 Agent orchestration engine | PARTIAL | Chromium verified a workflow pause, human approval, a persisted sandbox ticket and completion. Approval replay was rejected. Worker restart and general provider-backed tool execution remain pending. |
 | 08 AI provider integrations | PARTIAL | Gateway mock and Ollama adapters exist. Genuine inference has not been verified. |
 | 09 Docker AI infrastructure | PARTIAL | Six Compose services started. The frontend returned HTTP 200, API readiness passed, and encrypted restore matched source row counts. |
 | 10 Git and prompt version governance | PARTIAL | Repository and version history exist. Independent review and prompt governance evidence are pending. |
 | 11 AI CI/CD and evaluations | PARTIAL | Hosted CI run 50505140934 passed with five Playwright role journeys. Full evaluations and deployment evidence are pending. |
-| 12 AI safety and reliability testing | PARTIAL | PostgreSQL ACL, concurrent reservations and Redis stalled-job recovery pass. Outbox and approval replay drills remain open. |
+| 12 AI safety and reliability testing | PARTIAL | PostgreSQL ACL, concurrent reservations, Redis stalled-job recovery and sandbox approval replay checks pass. Full outbox and crash recovery drills remain open. |
 | 13 AI API documentation | PARTIAL | OpenAPI enumerates core tenant operations with path parameters and bearer authorization metadata. Full payload schemas and examples are pending. |
 | 14 AI SaaS deployment | PARTIAL | The read-only HTTPS demo uses the isolated local stack. Existing projects occupy the confirmed Render workspace's free PostgreSQL and Redis slots. An independent cloud Redis allocation is pending. |
 | 15 AI incident simulation | PARTIAL | Cross-tenant denial is covered by automated testing. Incident drills and recovery evidence are pending. |

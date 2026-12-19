@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, session } from '../lib/api';
 import '../knowledge/knowledge.css';
 
-type Approval = { id: string; status: string; toolName: string; expectedEffect: string; expiresAt: string };
+type Approval = { id: string; status: string; toolName: string; expectedEffect: string; expiresAt: string; proposedArgsJson?: { title?: string } };
 function endpoint() {
   const current = session();
   if (!current?.token || !current.tenantId) throw new Error('Sign in to open approvals.');
@@ -36,9 +36,12 @@ export default function Approvals() {
     setBusy(true);
     setError('');
     try {
-      await api(endpoint() + '/' + encodeURIComponent(id) + (action === 'resume' ? '/resume' : '/decision'),
+      const result = await api<{execution?:{id:string}}>(endpoint() + '/' + encodeURIComponent(id) + (action === 'resume' ? '/resume' : '/decision'),
         { method: 'POST', body: action === 'resume' ? undefined : JSON.stringify({ decision: action }) });
       await load();
+      if (action === 'resume' && result.execution) {
+        await api(endpoint().replace(/\/approvals$/, '') + '/executions/' + encodeURIComponent(result.execution.id) + '/run', { method:'POST' });
+      }
     } catch (failure) { fail(failure); }
     finally { setBusy(false); }
   }
@@ -47,7 +50,7 @@ export default function Approvals() {
     {error && <p role="alert" className="knowledge-error">{error}</p>}
     {!items.length && !error && <p role="status">{busy ? 'Loading approvals…' : 'No approval requests.'}</p>}
     {items.map(item => <article className="knowledge-item knowledge-document" key={item.id}>
-      <ShieldCheck size={20}/><div><b>{item.toolName}</b><small>{item.expectedEffect}</small><small>Expires {new Date(item.expiresAt).toLocaleString()}</small></div>
+      <ShieldCheck size={20}/><div><b>{item.proposedArgsJson?.title ?? item.toolName}</b><small>{item.toolName}</small><small>{item.expectedEffect}</small><small>Expires {new Date(item.expiresAt).toLocaleString()}</small></div>
       <span className="knowledge-badge">{item.status}</span>
       {editable && item.status === 'PENDING' && new Date(item.expiresAt) > new Date() && <div className="knowledge-actions"><button disabled={busy} onClick={() => decide(item.id, 'APPROVED')}>Approve</button><button disabled={busy} onClick={() => decide(item.id, 'REJECTED')}>Reject</button></div>}
       {editable && item.status === 'APPROVED' && <button disabled={busy} onClick={() => decide(item.id, 'resume')}>Resume</button>}
